@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 szillm
-# For every version tag (v0.8.0, v0.8.1, ...):
+# For every version tag (v0.8.3, v0.9.0-beta.1, ...):
 #   1. checks that the tag matches the file VERSION (single source of the version number),
 #   2. builds the Docker image for linux/amd64 and linux/arm64 and pushes it to
-#      ghcr.io/<owner>/koalasift with the tags <version> and latest,
-#   3. creates a GitHub release with the matching section of CHANGELOG.md
-#      (versions below 1.0.0 are marked as pre-release / beta).
+#      ghcr.io/<owner>/koalasift with the tag <version>, plus "latest" for regular releases,
+#   3. creates a GitHub release with the matching section of CHANGELOG.md.
+# Tags with a suffix (v0.9.0-beta.1, -rc.N, -alpha) become pre-releases; plain tags (v0.8.3)
+# become regular releases marked as latest.
 # Uses only the built-in GITHUB_TOKEN.
 name: release
 
@@ -31,8 +32,16 @@ jobs:
             echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION ($v)"; exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/koalasift" >> "$GITHUB_OUTPUT"
-          case "$v" in 0.*) echo "pre=--prerelease" >> "$GITHUB_OUTPUT" ;; *) echo "pre=" >> "$GITHUB_OUTPUT" ;; esac
+          # Pre-release only for tags with a suffix (v0.9.0-beta.1, v1.0.0-rc.2, v1.1.0-alpha):
+          # no "latest" image tag and not marked as the latest release. Plain tags (v0.8.3) are
+          # regular releases and move "latest".
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/koalasift"
+          case "$v" in
+            *-*) echo "pre=--prerelease --latest=false" >> "$GITHUB_OUTPUT"
+                 echo "tags=$image:$v" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "pre=--latest" >> "$GITHUB_OUTPUT"
+                 { echo "tags<<EOF"; echo "$image:$v"; echo "$image:latest"; echo "EOF"; } >> "$GITHUB_OUTPUT" ;;
+          esac
 
       - name: Release notes from CHANGELOG.md
         run: |
@@ -53,9 +62,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: |
-            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
-            ${{ steps.ver.outputs.image }}:latest
+          tags: ${{ steps.ver.outputs.tags }}
           labels: |
             org.opencontainers.image.title=KoalaSift
             org.opencontainers.image.description=Self-hosted cleanup of photo folders: broken images, duplicates, clutter
