@@ -22,6 +22,7 @@
   import Log from './pages/Log.svelte'
   import Settings from './pages/Settings.svelte'
   import Soon from './pages/Soon.svelte'
+  import Videos from './pages/Videos.svelte'
   import People from './pages/People.svelte'
   import Person from './pages/Person.svelte'
   import Suggestions from './pages/Suggestions.svelte'
@@ -35,7 +36,7 @@
     overview: Overview, folders: Folders, folder: FolderView, broken: Broken, dupes: Dupes,
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
-    events: Soon, albums: Soon, structure: Soon, videos: Soon,
+    events: Soon, albums: Soon, structure: Soon, videos: Videos,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped

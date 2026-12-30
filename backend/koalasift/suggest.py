@@ -50,6 +50,16 @@ def whatsapp_evidence(f: dict) -> list[str]:
         why.append(tr("suggest.no_camera_data"))
     return why
 _SHOT = re.compile(r"screenshot|bildschirmfoto|screen[ _-]?shot|scrnshot", re.I)
+SHORT_VIDEO = 3.0         # seconds
+
+
+def video_hints(f: dict) -> dict:
+    """Signals for a video: very short, screen recording, came via WhatsApp."""
+    from .video import WA_VIDEO, is_screen_recording
+    d = f.get("duration")
+    return {"short": bool(d is not None and d < SHORT_VIDEO),
+            "screen": is_screen_recording(f["name"], f.get("width"), f.get("height"), has_camera(f)),
+            "whatsapp": bool(WA_VIDEO.match(f["name"]) or _WA_NAME.search(f["name"]))}
 
 
 def _persons_by_sha(con) -> dict[str, list[str]]:
@@ -127,6 +137,18 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
             why[top].append(tr("suggest.ai_not_photo", pct=int(f"{junk * 100:.0f}")))
         name = f["name"]
         cam = has_camera(f)
+        if f.get("media") == "video":
+            vh = video_hints(f)
+            if vh["screen"]:
+                s["screenshot"] = max(s["screenshot"], 0.9) + 0.01
+                why["screenshot"].insert(0, tr("suggest.video_screen_recording"))
+            if vh["short"]:
+                s["poor"] = max(s["poor"], 0.75)
+                why["poor"].insert(0, tr("suggest.video_very_short", s=f"{f['duration']:.1f}"))
+            if vh["whatsapp"]:
+                for c in ("meme", "greeting", "screenshot"):
+                    s[c] += 0.05
+                    why[c].append(tr("suggest.video_whatsapp"))
         if _SHOT.search(name):
             s["screenshot"] = max(s["screenshot"], s["document"], s["meme"], 0.9) + 0.01
             why["screenshot"].insert(0, tr("suggest.name_screenshot"))
@@ -178,8 +200,8 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
                 q.append((0.45, tr("suggest.strong_jpeg_compression")))
             if q:
                 q.sort(reverse=True)
-                s["poor"] = min(0.98, q[0][0] + 0.1 * (len(q) - 1))
-                why["poor"] = [w for _, w in q]
+                s["poor"] = max(s["poor"], min(0.98, q[0][0] + 0.1 * (len(q) - 1)))
+                why["poor"] = why["poor"] + [w for _, w in q]
                 if real:
                     s["poor"] -= 0.1
         best = max(CATS, key=lambda c: s[c])

@@ -3,7 +3,7 @@
 <script>
   import { srcLabel } from '../lib/sources.svelte.js'
   import { t } from '../lib/i18n.js'
-  import { bytes, camera, dateTime, resolution } from '../lib/format.js'
+  import { bytes, camera, clock, dateTime, resolution } from '../lib/format.js'
   import { folderLink } from '../lib/router.svelte.js'
   import { app } from '../lib/state.svelte.js'
   let { file, compact = false } = $props()
@@ -17,6 +17,9 @@
   <dd><a class="path" href={folderLink(file.folder)}>{srcLabel(file.folder)}</a>
     {#if file.role}<span class="badge {file.role === 'backup' ? 'backup' : 'original'}">{t('common.role.' + file.role)}</span>{/if}</dd>
   <dt>{t('common.resolution')}</dt><dd>{resolution(file)}</dd>
+  {#if file.media === 'video'}
+    <dt>{t('info.video')}</dt><dd data-testid="fileinfo-video">{clock(file.duration)}{#if file.fps} · {Math.round(file.fps)} fps{/if}{#if file.codec} · {file.codec}{/if}</dd>
+  {/if}
   <dt>{t('common.size')}</dt><dd>{bytes(file.size)}{#if file.jpeg_quality} · {t('info.jpeg_quality', { q: file.jpeg_quality })}{/if}</dd>
   <dt>{t('common.date')}</dt><dd>{file.taken_at ? dateTime(file.taken_at) : t('common.unknown')}</dd>
   <dt>{t('common.camera')}</dt><dd>{camera(file) || '–'}</dd>

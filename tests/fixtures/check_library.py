@@ -162,6 +162,24 @@ def main() -> None:
           len(kap) == 6 and {"truncated", "gray_area", "zero_padded"} <= kk
           <= {"truncated", "gray_area", "zero_padded", "corrupt_data"}, str(sorted(kk)))
 
+    # ---- videos: metadata as generated
+    vbad = []
+    for k in images:
+        v = files[k]
+        if v.get("media") != "video":
+            continue
+        r = res[k]
+        if r.get("media") != "video":
+            vbad.append((k, "media", r.get("media")))
+        if v.get("duration") and abs((r.get("duration") or 0) - v["duration"]) > 0.3:
+            vbad.append((k, "duration", r.get("duration")))
+        if v.get("width") and (r.get("width"), r.get("height")) != (v["width"], v["height"]):
+            vbad.append((k, "size", r.get("width"), r.get("height")))
+        if v.get("taken_at") and not (r.get("taken_at") or "").startswith(v["taken_at"][:10]):
+            vbad.append((k, "taken_at", r.get("taken_at")))
+    n_vid = sum(1 for k in images if files[k].get("media") == "video")
+    check(f"videos: media, duration, size (rotation applied) and date as generated ({n_vid} videos)", not vbad, str(vbad[:4]))
+
     # ---- duplicates
     sha = {k: res[k].get("sha256") for k in images}
     dup_bad = [k for k in images if files[k].get("dupe_of") and sha[k] != sha[files[k]["dupe_of"]]]
@@ -175,6 +193,12 @@ def main() -> None:
     sim_bad = []
     for k in images:
         s = files[k].get("similar_to")
+        if s and files[k].get("media") == "video":
+            from koalasift.video import VIDEO_MAX_DIST, durations_match, frame_distance
+            vd = frame_distance(res[k].get("vhash"), res[s].get("vhash"))
+            if vd is None or vd > VIDEO_MAX_DIST or not durations_match(res[k].get("duration"), res[s].get("duration")):
+                sim_bad.append((k.rsplit("/", 1)[-1], "video", vd))
+            continue
         if s and files[k]["expect"] == "ok" and files[s]["expect"] == "ok" and res[k].get("phash") is not None and res[s].get("phash") is not None:
             pd, dd = bits(res[k]["phash"], res[s]["phash"]), bits(res[k]["dhash"], res[s]["dhash"])
             if pd > 6 or dd > 12:

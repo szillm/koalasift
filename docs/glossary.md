@@ -28,8 +28,10 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Cleanup | Aufräumen | Step 1 / page with the cleanup folder contents |
 | Cleanup folder | Aufräum-Ordner | `_KoalaSift-Cleanup` in each source |
 | Delete permanently | Endgültig löschen | Emptying the cleanup folder |
+| Videos | Videos | Page with all videos: filters, playback, review basket |
 | Organize | Einsortieren | Step 2 (events, albums, folder structure) |
 | Coming soon | Demnächst | Planned areas |
+| More | Weitere | Navigation section after the two steps (videos) |
 | Log | Protokoll | Action log |
 | Settings | Einstellungen | |
 
@@ -51,7 +53,10 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Series | Serie | Burst / similar shots taken in a row |
 | Best image | Bestes Bild | Suggested image to keep in a group |
 | Suspect | Verdächtig | Probably broken, not certain |
-| Live Photo | Live Photo | Image plus short video (.MOV) |
+| Live Photo | Live Photo | Image plus short video (.MOV); the video belongs to the image and is not a separate video |
+| Poster frame | Vorschaubild (Video) | Still frame of a video used for thumbnails, duplicates, faces and classification |
+| Screen recording | Bildschirmaufnahme | Video recorded from a phone or computer screen |
+| Very short video | Sehr kurzes Video | Video shorter than 3 seconds |
 
 ## File system / Dateisystem
 

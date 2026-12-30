@@ -31,8 +31,8 @@
       { id: 'albums', icon: 'album', soon: true },
       { id: 'structure', icon: 'tree', soon: true },
     ] },
-    { title: 'nav.section_more', soon: true, items: [
-      { id: 'videos', icon: 'video', soon: true },
+    { title: 'nav.section_more', items: [
+      { id: 'videos', icon: 'video' },
     ] },
   ]
   const tools = [

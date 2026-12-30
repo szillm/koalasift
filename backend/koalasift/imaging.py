@@ -249,12 +249,18 @@ def decode_and_check(path: str, size: int, has_camera: bool, min_fraction: float
 
 def recheck(path: str, has_camera: bool, min_fraction: float = 0.04) -> dict:
     """Integrity only (no hashes, no thumbnail) - used when the detection improved."""
+    from . import video
+    if video.is_video(path):
+        return video.recheck(path)
     size = os.stat(path).st_size
     return decode_and_check(path, size, has_camera, min_fraction)["fields"]
 
 
 def analyze(path: str, thumbs_dir: str, gray_min_fraction: float = 0.04) -> dict:
-    res: dict = {"error": None}
+    from . import video
+    if video.is_video(path):
+        return video.analyze(path, thumbs_dir)
+    res: dict = {"error": None, "media": "image"}
     st = os.stat(path)
     size = st.st_size
     # --- sha256 (streamed)
@@ -326,6 +332,27 @@ def analyze(path: str, thumbs_dir: str, gray_min_fraction: float = 0.04) -> dict
     return res
 
 
+def save_thumb(img: Image.Image, thumbs_dir: str, sha: str) -> str:
+    """Write the grid thumbnail of an already decoded picture (e.g. the poster frame of a video)."""
+    t = img.convert("RGB")
+    w, hgt = t.size
+    scale = THUMB_HEIGHT / hgt
+    tw = min(THUMB_MAX_WIDTH, max(1, int(w * scale)))
+    th = max(1, int(hgt * (tw / w)))
+    if scale < 1:
+        t = t.resize((tw, th), Image.Resampling.LANCZOS)
+    rel = thumb_relpath(sha)
+    out = Path(thumbs_dir) / rel
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(f".tmp{os.getpid()}{threading.get_ident()}")
+    t.save(tmp, "WEBP", quality=76, method=4)
+    if not thumb_ok(tmp):
+        tmp.unlink(missing_ok=True)
+        raise ValueError("thumbnail could not be written")
+    os.replace(tmp, out)
+    return rel
+
+
 def thumb_ok(path) -> bool:
     """A written thumbnail must decode completely and have a sensible size."""
     try:
@@ -342,6 +369,9 @@ def write_thumb(src: str, thumbs_dir: str, sha: str, orientation: int | None = N
     Always rendered from the image data of the original (JPEG draft mode only decodes the
     full image at a reduced DCT scale; the small preview embedded in EXIF is never used).
     The result is verified; a defective file is written again without draft mode."""
+    from . import video
+    if video.is_video(src):
+        return save_thumb(video.poster(src), thumbs_dir, sha)
     rel = thumb_relpath(sha)
     out = Path(thumbs_dir) / rel
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -370,7 +400,15 @@ def write_thumb(src: str, thumbs_dir: str, sha: str, orientation: int | None = N
 
 
 def render_preview(src: str, dst: str, max_side: int = 2048) -> None:
-    """Large preview (lightbox) as WebP, honours EXIF orientation."""
+    """Large preview (lightbox) as WebP, honours EXIF orientation. Videos: the poster frame."""
+    from . import video
+    if video.is_video(src):
+        img = video.poster(src, max_side)
+        Path(dst).parent.mkdir(parents=True, exist_ok=True)
+        tmp = dst + f".tmp{os.getpid()}{threading.get_ident()}"
+        img.save(tmp, "WEBP", quality=85, method=4)
+        os.replace(tmp, dst)
+        return
     ImageFile.LOAD_TRUNCATED_IMAGES = True
     try:
         img = Image.open(src)

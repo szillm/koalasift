@@ -161,6 +161,7 @@ settings = Settings()
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif"}
 COMPANION_EXTS = (".mov", ".MOV", ".mp4", ".MP4")  # live photo partner files
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".3gp", ".avi", ".mkv", ".webm", ".mts"}
 
 # Defaults for user-tunable settings (stored in state.db, editable in the UI)
 DEFAULT_PREFS: dict = {

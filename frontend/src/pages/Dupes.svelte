@@ -6,7 +6,7 @@
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
   import { app, confirmDialog, perform } from '../lib/state.svelte.js'
-  import { bytes, camera, dateTime, num, resolution } from '../lib/format.js'
+  import { bytes, camera, clock, dateTime, num, resolution } from '../lib/format.js'
   import { folderLink } from '../lib/router.svelte.js'
   import Icon from '../components/Icon.svelte'
   import Lightbox from '../components/Lightbox.svelte'
@@ -170,6 +170,7 @@
               <button class="thumb" onclick={() => openLb(g, i)}>
                 <img src={thumbUrl(f)} alt="" loading="lazy" />
                 {#if f.integrity !== 'ok'}<span class="badge neutral corner">{t('integrity.' + f.integrity)}</span>{/if}
+                {#if f.media === 'video'}<span class="vbadge" data-testid="dupe-video"><Icon name="video" size={13} />{clock(f.duration)}</span>{/if}
               </button>
               <div class="state">
                 {#if g.protected?.includes(f.id)}
@@ -184,7 +185,7 @@
               <div class="path">{f.name}</div>
               <a class="path folder" href={folderLink(f.folder)} title={srcLabel(f.path)}>{srcLabel(f.folder)}</a>
               <div class="small meta">
-                <span>{resolution(f)}</span><span>{bytes(f.size)}</span>
+                <span>{resolution(f)}</span>{#if f.media === 'video'}<span data-testid="dupe-duration">{t('videos.length', { d: clock(f.duration) })}</span>{/if}<span>{bytes(f.size)}</span>
                 <span>{f.taken_at ? dateTime(f.taken_at) : t('dupes.no_date')}</span>
                 <span>{camera(f) || t('dupes.no_exif')}</span>
                 <span class="badge {f.role === 'backup' ? 'backup' : 'original'}">{t('common.role.' + f.role)}</span>
@@ -225,6 +226,8 @@
   .thumb { position: relative; border: none; padding: 0; background: #000; border-radius: 8px; height: 170px; cursor: zoom-in; overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: contain; }
   .corner { position: absolute; top: 6px; left: 6px; }
+  .vbadge { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; background: rgba(0,0,0,.62);
+    color: #fff; font-size: .74rem; font-weight: 600; padding: 1px 7px 1px 5px; border-radius: 999px; }
   .state { display: flex; align-items: center; gap: 6px; }
   .pill { display: inline-flex; align-items: center; gap: 5px; border: none; border-radius: 999px; padding: 4px 10px; cursor: pointer; font: inherit; font-size: .8rem;
     background: var(--red-soft); color: var(--red); }

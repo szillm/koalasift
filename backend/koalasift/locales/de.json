@@ -249,5 +249,11 @@
   "worker.similar_progress": "Ähnlichkeiten: {done}/{total}",
   "worker.thumbs_changed": ", {n} geänderte Dateien (beim nächsten Scan neu einlesen)",
   "worker.thumbs_done": "{n} Vorschaubilder neu erzeugt",
-  "worker.thumbs_errors": ", {n} nicht darstellbar"
+  "worker.thumbs_errors": ", {n} nicht darstellbar",
+  "video.decode_errors": "Video lässt sich nicht fehlerfrei abspielen: {error}",
+  "video.unreadable": "Video nicht lesbar: {error}",
+  "video.no_frame": "Aus dem Video lässt sich kein Bild lesen: {error}",
+  "suggest.video_screen_recording": "Bildschirmaufnahme",
+  "suggest.video_very_short": "sehr kurzes Video ({s} s)",
+  "suggest.video_whatsapp": "WhatsApp-Video"
 }

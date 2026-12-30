@@ -29,6 +29,7 @@ KoalaSift shows this notice before the first download. KoalaSift works fully wit
 | Python 3.12 | PSF-2.0 |
 | ExifTool (`libimage-exiftool-perl`) | Artistic-1.0-Perl OR GPL-1.0-or-later |
 | OpenSSH client (`openssh-client`) | BSD-style |
+| FFmpeg (`ffmpeg`, Debian package; video metadata, frames and previews) | LGPL-2.1-or-later / GPL-2.0-or-later (Debian build) |
 
 ## Python packages (incl. dependencies)
 

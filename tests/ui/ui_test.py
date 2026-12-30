@@ -691,8 +691,8 @@ def nav_soon(page):
     page.wait_for_selector('[data-testid="nav"]')
     page.wait_for_timeout(800)
     secs = page.locator('[data-testid="nav"] .sec').all_inner_texts()
-    check("nav: sections '1 · Aufräumen', '2 · Einsortieren', 'Demnächst außerdem'",
-          [x.split("\n")[0].strip().upper() for x in secs] == ["1 · AUFRÄUMEN", "2 · EINSORTIEREN", "DEMNÄCHST AUSSERDEM"], str(secs))
+    check("nav: sections '1 · Aufräumen', '2 · Einsortieren', 'Weitere'",
+          [x.split("\n")[0].strip().upper() for x in secs] == ["1 · AUFRÄUMEN", "2 · EINSORTIEREN", "WEITERE"], str(secs))
     order = page.locator('[data-testid="nav"] a').evaluate_all("els => els.map(e => e.dataset.testid.slice(4))")
     check("nav: order of the flow", order == ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
                                               "reviewed", "kept", "cleanup", "events", "albums", "structure", "videos", "log", "settings"], str(order))
@@ -707,7 +707,7 @@ def nav_soon(page):
     check("overview: progress 'x von y gesichtet'", page.locator('[data-testid="flow-reviewed"]').inner_text()
           == f"{fl['reviewed']:,} von {fl['images']:,} gesichtet".replace(",", "."), page.locator('[data-testid="flow-reviewed"]').inner_text())
     shot(page, "23-overview-flow")
-    for pid, word in (("events", "GPS"), ("albums", "Immich"), ("structure", "Rückgängig"), ("videos", "Browser")):
+    for pid, word in (("events", "GPS"), ("albums", "Immich"), ("structure", "Rückgängig")):
         page.locator(f'[data-testid="nav-{pid}"]').click()
         page.wait_for_selector(f'[data-testid="soon-page"][data-page="{pid}"]')
         txt = page.locator('[data-testid="soon-page"]').inner_text()
@@ -721,7 +721,8 @@ def nav_soon(page):
         page.locator('[data-testid="pref-show-soon"]').uncheck()
         page.wait_for_timeout(800)
         check("settings: switch hides the planned entries", page.locator('[data-testid="nav-soon-section"]').count() == 0
-              and page.locator('[data-testid="nav-events"]').count() == 0 and page.locator('[data-testid="nav-settings"]').count() == 1)
+              and page.locator('[data-testid="nav-events"]').count() == 0 and page.locator('[data-testid="nav-settings"]').count() == 1
+              and page.locator('[data-testid="nav-videos"]').count() == 1)
         page.goto(URL + "/#/overview")
         page.wait_for_selector('[data-testid="flow"]')
         check("settings: switch also hides the planned step on the overview", page.locator('[data-testid="flow-organize"]').count() == 0)

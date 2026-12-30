@@ -6,7 +6,7 @@
   import { route } from '../lib/router.svelte.js'
   import Icon from '../components/Icon.svelte'
   import { app } from '../lib/state.svelte.js'
-  const icon = { events: 'calendar', albums: 'album', structure: 'tree', videos: 'video' }
+  const icon = { events: 'calendar', albums: 'album', structure: 'tree' }
   const id = $derived(icon[route.page] ? route.page : 'events')
 </script>
 

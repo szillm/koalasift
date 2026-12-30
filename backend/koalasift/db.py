@@ -253,6 +253,11 @@ MIGRATIONS = [
     ("main", "cand_sim", "how", "TEXT"),
     ("st", "review_bin", "source", "TEXT"),
     ("st", "review_bin", "note", "TEXT"),
+    ("main", "files", "media", "TEXT NOT NULL DEFAULT 'image'"),   # image | video
+    ("main", "files", "duration", "REAL"),                          # videos: seconds
+    ("main", "files", "fps", "REAL"),
+    ("main", "files", "codec", "TEXT"),
+    ("main", "files", "vhash", "TEXT"),       # videos: pHash of 5 frames (hex, comma separated)
 ]
 
 

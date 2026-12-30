@@ -23,6 +23,7 @@ KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS
 - [Konfiguration](#konfiguration)
 - [Bilderordner und Laufwerke](#bilderordner-und-laufwerke)
 - [Nextcloud](#nextcloud)
+- [Videos](#videos)
 - [Optionale KI-Funktionen](#optionale-ki-funktionen)
 - [Sicherheit](#sicherheit)
 - [Update, Sicherung, Deinstallation](#update-sicherung-deinstallation)
@@ -40,6 +41,7 @@ Ausführliche Anleitung (NAS, Docker Desktop, Laufwerke, Reverse Proxy, alle Ein
 - **Vorschläge:** Memes, Screenshots, Grüße/Sticker, Fotos von Dokumenten, schlechte Qualität und ein eigener WhatsApp-Bereich – auf Grundlage einer lokalen KI-Einstufung plus Dateiname, EXIF, Schärfe und Helligkeit. Jeder Vorschlag nennt seine Gründe.
 - **Personen** (optional): lokale Gesichtserkennung auf der CPU; Personen benennen, zusammenführen und als wichtig markieren, damit ihre Bilder überall geschützt sind.
 - **Durchklicken:** Bild für Bild mit der Tastatur (`K` = **Bleibt**, `Entf` = **Wird entfernt**). Ein Filmstreifen fasst **Serien** zusammen (kurz nacheinander aufgenommen): „Bestes behalten, Rest entfernen“.
+- **Videos:** eigene Seite mit Filtern (sehr kurz, Bildschirmaufnahmen, WhatsApp-Clips, Dubletten); Abspielen im Browser, behalten oder aussortieren wie Fotos. Siehe [Videos](#videos).
 - **Sammelkorb:** Alle Entscheidungen werden erst gesammelt und nur auf Knopfdruck ausgeführt.
 - Seite **Aufräumen:** alles im Aufräum-Ordner mit Herkunft, Grund, Zeit und Größe; **Wiederherstellen** oder **Endgültig löschen** (doppelte Bestätigung).
 - **Sicherheit:** **Probelauf** als Standard, **Rückgängig** pro Aktion und Stapel, **Protokoll** (JSON/CSV), Hinweis auf ein Backup vor der ersten echten Änderung, Verschieben erhält Eigentümer, Rechte und Änderungszeit. Live Photos: Die passende `.MOV`/`.MP4` wandert immer mit.
@@ -177,6 +179,18 @@ Nur nötig, wenn du das **Datenverzeichnis einer Nextcloud direkt** aufräumen w
 
 Beim Verschieben auf Dateiebene vergibt Nextcloud neue Datei-IDs: Freigaben, Tags und Kommentare verschobener Dateien gehen verloren. Ohne Nextcloud-Quelle erscheint nichts davon. Details: [docs/install.de.md#nextcloud](docs/install.de.md#nextcloud).
 
+## Videos
+
+KoalaSift liest Videos zusammen mit den Fotos ein: `.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`. Eine `.MOV`/`.MP4` neben einem Bild mit demselben Namen ist der Videoteil eines Live Photos und bleibt bei ihrem Bild; sie ist kein eigenes Video.
+
+Pro Video speichert der Scan Länge, Auflösung (Drehung berücksichtigt), Bildrate, Codec, Aufnahmedatum (aus den Video-Tags, sonst aus Namen wie `VID-20240101-WA0001`), SHA-256, ein Vorschaubild und die Bild-Hashes von fünf Einzelbildern (bei 10, 30, 50, 70 und 90 %). Nur die SHA-256 liest die ganze Datei; sonst werden nur wenige Bilder dekodiert. Ein Video, das sich nicht lesen lässt oder am Anfang oder Ende Dekodierfehler hat, gilt als kaputt.
+
+- **Dubletten:** exakte Kopien (gleiche SHA-256) und ähnliche (die fünf Einzelbilder sehen gleich aus und die Länge stimmt auf 3 %, mindestens 1 s, überein), z. B. eine über einen Messenger neu komprimierte Kopie. Beste Kopie ist die mit höherer Auflösung und Bitrate, dann der Original-Ordner, dann das älteste Datum.
+- **Vorschläge:** sehr kurze Videos (unter 3 s), Bildschirmaufnahmen (am Namen oder am Handy-Bildschirmformat ohne Kameradaten) und weitergeleitete WhatsApp-Clips bekommen eigene Gründe; KI-Klassifizierung und Gesichtserkennung nutzen das Vorschaubild.
+- **Seite Videos:** Raster mit Länge, Filter, Abspielen in der großen Ansicht. Aussortieren, Sammelkorb, Rückgängig, Zurückholen und Endgültig löschen funktionieren wie bei Fotos.
+
+Dafür enthält das Image FFmpeg; auf dem Host muss nichts installiert werden. Der Browser spielt die Originaldatei ab; die meisten Browser können H.264/H.265 in MP4 und MOV, bei anderen Formaten ist eventuell nur das Vorschaubild zu sehen.
+
 ## Optionale KI-Funktionen
 
 Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung (Knopf auf der jeweiligen Seite) nach `/data/models` geladen und lassen sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Alles andere funktioniert ohne sie.
@@ -240,7 +254,7 @@ docker compose exec koalasift python -m koalasift.auth reset-password # Compose 
 
 **Was ist mit Live Photos?** Eine `.MOV`/`.MP4` mit demselben Namen wie das Bild wandert immer mit.
 
-**Welche Formate werden unterstützt?** JPEG, PNG, HEIC/HEIF, WebP und GIF. Videos werden nicht analysiert.
+**Welche Formate werden unterstützt?** Bilder: JPEG, PNG, HEIC/HEIF, WebP und GIF. Videos: MP4, MOV, M4V, 3GP, AVI, MKV, WebM und MTS (siehe [Videos](#videos)).
 
 **Kann ich mehrere Instanzen betreiben?** Ja: je ein Ordner (oder eine env-Datei) mit eigenem `COMPOSE_PROJECT_NAME`, `KS_PORT` und `KS_DATA_HOST_PATH`.
 

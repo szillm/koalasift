@@ -10,8 +10,9 @@ No binary image is stored in the repository.
 
 ## Generate
 
-Run the generator inside the KoalaSift image (Pillow, pillow-heif, numpy and OpenCV are
-there; nothing has to be installed on the host):
+Run the generator inside the KoalaSift image (Pillow, pillow-heif, numpy, OpenCV and FFmpeg
+are there; nothing has to be installed on the host). Without `ffmpeg` on the path the videos
+are skipped (with a note on stderr):
 
 ```sh
 mkdir -p data/synth
@@ -32,7 +33,8 @@ Options:
 | `--cache DIR` | download cache for the face sources (default `<out_dir>/../fixture-cache`) |
 
 The output is the same for every run (fixed seeds; byte-identical as long as Pillow and
-libjpeg do not change). It takes about 1.5 minutes and about 130 MB (plus about 16 MB of downloads in the cache).
+libjpeg do not change). Videos are encoded with libx264 (one thread, bit-exact flags), so they are byte-identical, too.
+It takes about 1.5 minutes and about 130 MB (plus about 16 MB of downloads in the cache).
 
 The e2e tests expect the library at `data/synth/root` (mounted as the test instance's
 library) and the regression list at `data/synth/regression.json` (`KS_REGRESSION`). The files
@@ -69,14 +71,16 @@ Paths below `testuser/files/` (layout `nextcloud`):
 | `Fotos/Event` | 60 | camera photos of one evening (3:2, a few portrait), 1–4 persons each; 4 broken: end marker missing, bit rot (corrupt data), truncated, header destroyed (undecodable) |
 | `Sicherung/Handy Kopie` | 40 | byte copies of `Fotos/Handy` (exact duplicates) |
 | `Sicherung/OneDrive Event` | 150 | 60 smaller re-encoded copies of `Fotos/Event` (similar duplicates, same names), 22 byte copies of the healthy originals named `DSC_xxxx (1).JPG` (incl. the 4 broken ones: their replacements; three of them are only matchable by bytes because KoalaSift sees too little intact image), 68 more pictures of the evening |
-| `Sicherung/Dropbox` | 86 | 13 camera uploads `Foto YYYY-MM-DD HH.MM.SS.jpg` incl. 4 very dark night photos; 62 WhatsApp images `IMG-YYYYMMDD-WA####.jpg` (no EXIF, 1600 px, quality 70: people, landscapes, quote pictures, text posts); 6 `FB_IMG_<13 digits>.jpg`; a WebP; single-colour graphics (PNG/JPEG) and a simple logo graphic |
+| `Sicherung/Dropbox` | 87 | 13 camera uploads `Foto YYYY-MM-DD HH.MM.SS.jpg` incl. 4 very dark night photos; 62 WhatsApp images `IMG-YYYYMMDD-WA####.jpg` (no EXIF, 1600 px, quality 70: people, landscapes, quote pictures, text posts); 6 `FB_IMG_<13 digits>.jpg`; a WebP; single-colour graphics (PNG/JPEG) and a simple logo graphic; `VID-20220514-WA0001.mp4`: a smaller (224×168), more compressed copy of `Fotos/Videos/VID_20220514_101530.mp4` without metadata (similar video duplicate, date from the name, WhatsApp hint) |
 | `Regression/Kaputt` | 4 | broken WhatsApp copies with a replacement (2), one without a real replacement (only a look-alike), and the healthy look-alike itself |
 | `Regression/Ersatz` | 3 | the two camera originals (replacements) and a series shot that must not be chosen |
 | `Regression/Heil` | 15 | healthy pictures a naive grey-area rule would flag: quote pictures (4), meme, text post screenshots (3), whiteboards (2), handwritten notes, a document, a bottle photo, a very dark photo, a JPEG with a vendor trailer after the end marker (Samsung "SEFT" style) |
 | `Unsicher Test/Original`, `/Kopie` | 1 + 1 | a broken original whose only candidate (same name and time) is a different picture ("unsure" replacement), same recipe as `tests/e2e_v46.py` |
+| `Fotos/Videos` | 6 | tiny H.264 MP4 clips (10 fps, 320×240, painted pans over the background photos): three normal clips with `creation_time` (6, 5 and 4 s; the 4 s one has a 90° rotation tag, i.e. 240×320 when shown), a very short 2 s clip, `Screen Recording YYYY-MM-DD at HH.MM.SS.mp4` (240×520, phone format, scrolling screenshots), and a clip cut off after 40 % (broken: decoding errors at the end) |
+| `Sicherung/Videos` | 1 | byte copy of `Fotos/Videos/VID_20220812_174205.mp4` (exact video duplicate) |
 | `WhatsApp Test` | 4 | WhatsApp cluster fixtures: quote picture as `WhatsApp Image … .jpeg`, cropped text post as `IMG-…-WA0001.jpg`, a quote picture detectable only by the folder name, a screenshot |
 
-In total 440 pictures + 1 video. Five synthetic "persons" (see below) appear in about
+In total 440 pictures, 8 videos and the video part of one live photo. Five synthetic "persons" (see below) appear in about
 200 pictures with about 450 faces.
 
 ### regression.json

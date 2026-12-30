@@ -249,5 +249,11 @@
   "worker.similar_progress": "Similarities: {done}/{total}",
   "worker.thumbs_changed": ", {n} changed files (read again at the next scan)",
   "worker.thumbs_done": "{n} thumbnails rebuilt",
-  "worker.thumbs_errors": ", {n} cannot be displayed"
+  "worker.thumbs_errors": ", {n} cannot be displayed",
+  "video.decode_errors": "Video does not play without errors: {error}",
+  "video.unreadable": "Video not readable: {error}",
+  "video.no_frame": "No picture can be read from the video: {error}",
+  "suggest.video_screen_recording": "screen recording",
+  "suggest.video_very_short": "very short video ({s} s)",
+  "suggest.video_whatsapp": "WhatsApp video"
 }

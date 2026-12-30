@@ -31,7 +31,7 @@ Diese Anleitung behandelt die Details. Die Kurzfassung steht in der [README](../
 - Docker: unter Linux Docker Engine mit Compose v2, unter Windows/macOS [Docker Desktop](https://www.docker.com/products/docker-desktop/). Images gibt es für `linux/amd64` und `linux/arm64` (z. B. Raspberry Pi 4/5 mit 64-Bit-System).
 - **Arbeitsspeicher:** 4 GB für den Container sind empfehlenswert (die Standardgrenze in `compose.yaml`, `KS_MEM=4g`). Die Oberfläche allein braucht etwa 1 GB; Scans und vor allem die Gesichtserkennung mehr (etwa 0,5 GB pro parallelem Gesichtsprozess, standardmäßig 3, einstellbar). Mit 2 GB reicht es für Scans ohne KI-Funktionen.
 - **CPU:** jede aktuelle CPU. Der Scan nutzt standardmäßig 4 parallele Worker; Anzahl und CPU-Priorität stehen unter **Einstellungen → Scan**. `compose.split.yaml` kann zusätzlich harte CPU-Grenzen setzen.
-- **Speicherplatz** für den Datenordner: etwa 30–60 KB pro Bild für Vorschaubilder (der Vorschau-Cache ist standardmäßig auf 10 GB begrenzt, einstellbar), dazu etwa 350 MB, wenn du beide KI-Modelle lädst.
+- **Speicherplatz** für den Datenordner: etwa 30–60 KB pro Bild oder Video für Vorschaubilder (der Vorschau-Cache ist standardmäßig auf 10 GB begrenzt, einstellbar), dazu etwa 350 MB, wenn du beide KI-Modelle lädst.
 - **Internet** nur zum Laden des Images und einmalig für die KI-Modelle (nur wenn du das startest).
 
 ## Variante 1: docker run
@@ -213,6 +213,12 @@ Wer selbst baut: `COMPOSE_FILE=compose.yaml:compose.build.yaml:compose.drives.ya
 **Eigentümer und Rechte:** Neue Ordner und Ersatzkopien bekommen den Eigentümer aus `PUID`/`PGID` (ohne sie: den der Nachbardateien); in Nextcloud-Quellen den Eigentümer der Nextcloud-Dateien. Auf NTFS/exFAT/SMB ohne Unix-Rechte überspringt KoalaSift das Setzen des Eigentümers; alles andere funktioniert gleich.
 
 **Fehlende Rechte:** Findet **Ordner einlesen** oder der Scan Ordner oder Bilder, die nicht lesbar sind, erscheint auf der Übersicht und der Ordner-Seite eine Warnung, statt sie stillschweigend wegzulassen. Jeder Eintrag nennt Pfad, Besitzer, Rechte und Grund – „übersprungen“ (KoalaSift selbst kann ihn nicht lesen; er fehlt im Ordnerbaum und im Index) oder „falscher Besitzer“ (KoalaSift kann ihn lesen, der Eigentümer der Quelle bzw. Nextcloud aber nicht) – dazu einen `chown`-Befehl zum Kopieren. Führe ihn auf dem Rechner aus (nicht im Container) und wiederhole **Ordner einlesen**. KoalaSift ändert Rechte nie von selbst.
+
+## Videos
+
+Videos (`.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`) werden zusammen mit den Fotos gescannt; einschalten muss man nichts. Das Image enthält dafür FFmpeg (`ffmpeg`, `ffprobe`), auf dem Host wird nichts installiert. Pro Video liest der Scan die Metadaten, dekodiert ein Vorschaubild, fünf Einzelbilder für die Dublettensuche und die ersten und letzten Sekunden, um Schäden zu erkennen, und berechnet die SHA-256 (der einzige Schritt, der die ganze Datei liest). Ein Video dauert etwa so lange wie einige Fotos; bei sehr großen Dateien kostet vor allem das einmalige Lesen Zeit.
+
+Der `.MOV`/`.MP4`-Teil eines Live Photos (gleicher Name wie ein Bild im selben Ordner) bleibt Begleitdatei des Bildes und erscheint nicht als Video. Abgespielt wird im Browser direkt aus der Originaldatei (`/api/original/…`, mit HTTP-Range-Anfragen, Spulen funktioniert also); ein Reverse Proxy muss den `Range`-Header durchreichen (das tun alle üblichen). Formate, die der Browser nicht kann, zeigen das Vorschaubild.
 
 ## Der Aufräum-Ordner
 

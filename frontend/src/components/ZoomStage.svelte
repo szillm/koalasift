@@ -36,7 +36,7 @@
   }
 
   export function zoomAt(factor, cx, cy) {
-    if (!stage) return
+    if (!stage || item?.media === 'video') return
     const r = stage.getBoundingClientRect()
     const px = (cx ?? r.left + r.width / 2) - r.left - r.width / 2
     const py = (cy ?? r.top + r.height / 2) - r.top - r.height / 2
@@ -86,6 +86,19 @@
   }
 </script>
 
+{#if item?.media === 'video'}
+  <!-- videos: the browser's own player streams the original (HTTP range requests); no zoom / pan -->
+  <div class="stage" bind:this={stage} data-testid={testid} data-item={item.id} data-media="video">
+    {#key item.id}
+      {#if settledId === item.id}
+        <video class="vid" controls preload="metadata" playsinline src={originalUrl(item)} poster={previewUrl(item)} data-testid="video-player"
+          onerror={() => (badSrc = 'video:' + item.id)}><track kind="captions" /></video>
+      {:else if item.thumb}<img class="ph" src={thumbUrl(item)} alt="" draggable="false" />{/if}
+    {/key}
+    {#if badSrc === 'video:' + item.id}<div class="bad" data-testid="stage-noimg">{t('videos.not_playable')}</div>{/if}
+    {#if label}<div class="label">{@render label()}</div>{/if}
+  </div>
+{:else}
 <div class="stage" bind:this={stage} data-testid={testid} data-item={item?.id} onwheel={wheel} ondblclick={dbl}
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} role="presentation"
   style={`cursor:${scale > 1 ? 'grab' : 'zoom-in'}`}>
@@ -103,8 +116,10 @@
   {/if}
   {#if label}<div class="label">{@render label()}</div>{/if}
 </div>
+{/if}
 
 <style>
+  .vid { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
   .bad { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; text-align: center; padding: 20px; pointer-events: none; }
   .stage { position: relative; overflow: hidden; touch-action: none; user-select: none; background: #0a0b0c;
     min-width: 0; min-height: 0; width: 100%; height: 100%; }

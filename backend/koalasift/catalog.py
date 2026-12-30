@@ -129,4 +129,6 @@ def public(f: dict) -> dict:
         "jpeg_quality": f.get("jpeg_quality"), "role": f.get("role"),
         "thumb": f.get("thumb"), "sha256": f.get("sha256"), "mtime": f.get("mtime"),
         "companion": f.get("companion"), "status": f.get("status"),
+        "media": f.get("media") or "image", "duration": f.get("duration"), "fps": f.get("fps"),
+        "codec": f.get("codec"),
     }

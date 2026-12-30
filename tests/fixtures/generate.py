@@ -39,7 +39,9 @@ import json
 import math
 import os
 import random
+import shutil
 import struct
+import subprocess
 import sys
 import time
 import urllib.request
@@ -300,6 +302,58 @@ def tiny_mov(seconds: int = 3) -> bytes:
     return ftyp + moov + mdat
 
 
+# --------------------------------------------------------------------------- videos (ffmpeg)
+# Frames are painted in Python and piped into ffmpeg (libx264, one thread, bit-exact flags),
+# so every run writes the same bytes. Tiny sizes keep the library small.
+X264 = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-threads", "1",
+        "-x264-params", "threads=1:sliced-threads=0", "-g", "30"]
+BITEXACT = ["-fflags", "+bitexact", "-flags:v", "+bitexact", "-map_metadata", "-1", "-movflags", "+faststart"]
+
+
+def have_ffmpeg() -> bool:
+    return shutil.which("ffmpeg") is not None
+
+
+def encode_video(path: str, frames: list[np.ndarray], fps: int, when: dt.datetime | None, crf: int = 26,
+                 rotate: int = 0, size: tuple[int, int] | None = None) -> None:
+    """frames: list of HxWx3 uint8 arrays (all the same size). when -> creation_time tag."""
+    h, w = frames[0].shape[:2]
+    cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps),
+           "-i", "-", *X264, "-crf", str(crf), *BITEXACT]
+    if size:
+        cmd += ["-vf", f"scale={size[0]}:{size[1]}:flags=bicubic"]
+    if when:
+        cmd += ["-metadata", f"creation_time={when:%Y-%m-%dT%H:%M:%S}.000000Z"]
+    ensure_dir(path)
+    out = path[:-4] + ".norot.mp4" if rotate else path
+    subprocess.run([*cmd, out], input=b"".join(f.tobytes() for f in frames), check=True)
+    if rotate:  # ffmpeg 5 keeps a rotation tag only when remuxing (stream copy)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", out, "-c", "copy", "-fflags", "+bitexact", "-movflags", "+faststart",
+                        "-metadata:s:v:0", f"rotate={rotate}", path], check=True)
+        os.remove(out)
+
+
+def reencode_video(src: str, dst: str, size: tuple[int, int], crf: int = 34) -> None:
+    """Smaller, more compressed copy without metadata (like a forwarded WhatsApp clip)."""
+    ensure_dir(dst)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-vf", f"scale={size[0]}:{size[1]}:flags=bicubic",
+                    *X264, "-crf", str(crf), *BITEXACT, dst], check=True)
+
+
+def pan_frames(img: Image.Image, w: int, h: int, n: int) -> list[np.ndarray]:
+    """A slow horizontal pan over a wider picture (n frames of w x h)."""
+    a = np.asarray(img.convert("RGB").resize((w * 2, h), Image.LANCZOS))
+    return [np.ascontiguousarray(a[:, round(k * w / max(1, n - 1)):round(k * w / max(1, n - 1)) + w]) for k in range(n)]
+
+
+def scroll_frames(img: Image.Image, w: int, h: int, n: int) -> list[np.ndarray]:
+    """A vertical scroll through a tall picture (screen recording)."""
+    s = w / img.width
+    a = np.asarray(img.convert("RGB").resize((w, round(img.height * s)), Image.LANCZOS))
+    span = a.shape[0] - h
+    return [np.ascontiguousarray(a[round(k * span / max(1, n - 1)):round(k * span / max(1, n - 1)) + h]) for k in range(n)]
+
+
 # --------------------------------------------------------------------------- painted scenes
 PALETTES = {
     "day": ((70, 130, 210), (190, 220, 245), (120, 140, 170), (60, 100, 80), (80, 140, 60), (255, 240, 180)),
@@ -556,7 +610,8 @@ def L(de, en):
 EN_DIRS = {"Fotos": "Photos", "Handy": "Phone", "Kaputt": "Broken", "Event": "Event", "Sicherung": "Backup",
            "Handy Kopie": "Phone copy", "OneDrive Event": "OneDrive Event", "Dropbox": "Dropbox", "Bilder": "Pictures",
            "Screenshots": "Screenshots", "Regression": "Regression", "Ersatz": "Replacements", "Heil": "Healthy",
-           "Unsicher Test": "Unsure test", "Original": "Original", "Kopie": "Copy", "WhatsApp Test": "WhatsApp test"}
+           "Unsicher Test": "Unsure test", "Original": "Original", "Kopie": "Copy", "WhatsApp Test": "WhatsApp test",
+           "Videos": "Videos"}
 EN_FILES = (("Foto ", "Photo "), ("Hintergrund ", "Background "), ("Logo Entwurf", "Logo draft"),
             ("Spruch ", "Quote "), ("Notizen", "Notes"), ("Dokument", "Document"), ("Flasche", "Bottle"),
             ("Nachtaufnahme", "Night shot"), ("Serie Foto ", "Series photo "))
@@ -952,6 +1007,7 @@ class Library:
         self.regression_set()
         self.unsure()
         self.whatsapp_test()
+        self.videos()
 
     # ------------------------------------------------------------------ Fotos/Handy + Sicherung/Handy Kopie
     def handy(self) -> None:
@@ -1359,6 +1415,67 @@ class Library:
         rel = self.rel(*wa, src.rsplit("/", 1)[-1])
         copy(self.path(src), self.path(rel))
         self.note(rel, kind="screenshot", category="screenshot", wa_sub="screenshot", dupe_of=src)
+
+    # ------------------------------------------------------------------ Fotos/Videos (+ copies in Sicherung)
+    def videos(self) -> None:
+        """Real (tiny) H.264 clips: normal clips with creation_time, one rotated, a very short
+        one, a screen recording in phone format, a truncated (broken) one; a byte copy and a
+        smaller re-encoded WhatsApp copy in the backup folders. Skipped without ffmpeg."""
+        if not have_ffmpeg():
+            print("ffmpeg not found - no videos generated", file=sys.stderr)
+            return
+        vd = ("Fotos", "Videos")
+        fps = 10
+        clips = [  # time, seconds, landscape pool, rotation
+            (dt.datetime(2022, 5, 14, 10, 15, 30), 6, None, 0),
+            (dt.datetime(2022, 8, 12, 17, 42, 5), 5, "nature", 0),
+            (dt.datetime(2022, 10, 2, 11, 3, 44), 4, None, 90),
+        ]
+        self.video_files = []
+        for k, (when, secs, pal, rot) in enumerate(clips):
+            rel = self.rel(*vd, f"VID_{when:%Y%m%d_%H%M%S}.mp4")
+            pic = landscape(9100 + k, 640, 240, palette=pal)
+            encode_video(self.path(rel), pan_frames(pic, 320, 240, secs * fps), fps, when, rotate=rot)
+            set_time(self.path(rel), when)
+            w, h = (240, 320) if rot in (90, 270) else (320, 240)
+            self.note(rel, kind="video", media="video", duration=secs, width=w, height=h, taken_at=when.isoformat())
+            self.video_files.append(rel)
+        a, b = self.video_files[0], self.video_files[1]
+        # very short clip (2 s)
+        when = dt.datetime(2022, 9, 3, 12, 0, 1)
+        rel = self.rel(*vd, f"VID_{when:%Y%m%d_%H%M%S}.mp4")
+        encode_video(self.path(rel), pan_frames(landscape(9111, 640, 240, palette="nature"), 320, 240, 2 * fps), fps, when)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-short", media="video", duration=2, video_hints=["short"])
+        # screen recording in phone format (no camera data)
+        when = dt.datetime(2023, 3, 2, 14, 22, 10)
+        rel = self.rel(*vd, f"Screen Recording {when:%Y-%m-%d} at {when:%H.%M.%S}.mp4")
+        tall = Image.new("RGB", (1080, 4680))
+        tall.paste(screenshot(9120), (0, 0))
+        tall.paste(screenshot(9121), (0, 2340))
+        encode_video(self.path(rel), scroll_frames(tall, 240, 520, 4 * fps), fps, when)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-screen", media="video", duration=4, video_hints=["screen"])
+        # broken: a clip cut off after 40 % (moov at the start, the frames at the end are missing)
+        when = dt.datetime(2022, 11, 20, 9, 30, 0)
+        rel = self.rel(*vd, f"VID_{when:%Y%m%d_%H%M%S}.mp4")
+        tmp = self.path(rel)[:-4] + ".full.mp4"
+        encode_video(tmp, pan_frames(landscape(9133, 640, 240), 320, 240, 6 * fps), fps, when)
+        with open(tmp, "rb") as f:
+            data = f.read()
+        os.remove(tmp)
+        write(self.path(rel), truncate(data, 0.4), when)
+        self.note(rel, kind="video-broken", media="video", expect="certain", kinds=["decode_error"])
+        # byte copy of clip b in the backup folder (exact duplicate)
+        rel = self.rel("Sicherung", "Videos", b.rsplit("/", 1)[-1])
+        copy(self.path(b), self.path(rel))
+        self.note(rel, kind="video", media="video", dupe_of=b)
+        # smaller re-encoded copy of clip a under a WhatsApp name (similar duplicate, date from the name)
+        rel = self.rel("Sicherung", "Dropbox", f"VID-{clips[0][0]:%Y%m%d}-WA0001.mp4")
+        reencode_video(self.path(a), self.path(rel), (224, 168))
+        set_time(self.path(rel), clips[0][0] + dt.timedelta(days=1))
+        self.note(rel, kind="video-whatsapp", media="video", similar_to=a, video_hints=["whatsapp"],
+                  taken_at=clips[0][0].replace(hour=0, minute=0, second=0).isoformat())
 
 
 def main() -> None:

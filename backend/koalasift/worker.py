@@ -22,7 +22,7 @@ import numpy as np
 
 from . import access, imaging, sources
 from .i18n import MARK, M
-from .config import COMPANION_EXTS, IMAGE_EXTS, settings
+from .config import COMPANION_EXTS, IMAGE_EXTS, VIDEO_EXTS, settings
 from .db import get_con, get_prefs, i64_to_u64, init_db, set_prefs, tx, u64_to_i64
 from .paths import abs_path, cleanup_root, norm_rel
 from .scope import effective, load_rules, recompute_scope
@@ -156,6 +156,21 @@ def _reachable(path_rel: str) -> bool:
 
 
 # ---------------------------------------------------------------- listing
+def media_of(name: str, image_stems: set[str]) -> str | None:
+    """'image', 'video' or None (not a picture, or the video partner of a live photo)."""
+    stem, ext = os.path.splitext(name)
+    ext = ext.lower()
+    if ext in IMAGE_EXTS:
+        return "image"
+    if ext in VIDEO_EXTS and stem.lower() not in image_stems:
+        return "video"
+    return None
+
+
+def image_stems(names) -> set[str]:
+    return {os.path.splitext(n)[0].lower() for n in names if os.path.splitext(n)[1].lower() in IMAGE_EXTS}
+
+
 def _list_lib(lib, col, stats: dict, children: dict, progress=None) -> int:
     """Walk one source: image count and size per folder; rights problems go to col."""
     skip = cleanup_root(lib)
@@ -176,26 +191,28 @@ def _list_lib(lib, col, stats: dict, children: dict, progress=None) -> int:
                 col.unreadable(lib, rel, err)
             continue
         with it:
-            for e in it:
-                child = posixpath.join(rel, e.name) if rel else e.name
-                try:
-                    if e.is_dir(follow_symlinks=False):
-                        if child == skip:
-                            continue
-                        children[rel].append(child)
-                        bad = (not quiet) and col.check_dir(lib, child, e.stat(follow_symlinks=False))
-                        stack.append((child, quiet, bad))
-                    elif e.is_file(follow_symlinks=False):
-                        if os.path.splitext(e.name)[1].lower() in IMAGE_EXTS:
-                            st = e.stat(follow_symlinks=False)
-                            n += 1
-                            b += st.st_size
-                            if not quiet:
-                                col.check_file(lib, rel, st)
-                except OSError as err:
-                    if not quiet:
-                        col.unreadable(lib, child, err, is_dir=False, folder=rel)
-                    continue
+            entries = list(it)
+        stems = image_stems(e.name for e in entries)
+        for e in entries:
+            child = posixpath.join(rel, e.name) if rel else e.name
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if child == skip:
+                        continue
+                    children[rel].append(child)
+                    bad = (not quiet) and col.check_dir(lib, child, e.stat(follow_symlinks=False))
+                    stack.append((child, quiet, bad))
+                elif e.is_file(follow_symlinks=False):
+                    if media_of(e.name, stems):
+                        st = e.stat(follow_symlinks=False)
+                        n += 1
+                        b += st.st_size
+                        if not quiet:
+                            col.check_file(lib, rel, st)
+            except OSError as err:
+                if not quiet:
+                    col.unreadable(lib, child, err, is_dir=False, folder=rel)
+                continue
         stats[rel] = [n, b]
         seen += 1
         if progress:
@@ -300,6 +317,7 @@ def _walk_scope(job: Job, col=None):
                     col.unreadable(lib, rel, err)
                 continue
             names = {e.name for e in entries}
+            stems = image_stems(names)
             for e in entries:
                 try:
                     if e.is_dir(follow_symlinks=False):
@@ -312,12 +330,14 @@ def _walk_scope(job: Job, col=None):
                             stack.append((child, quiet, bad))
                     elif inc and e.is_file(follow_symlinks=False):
                         stem, ext = os.path.splitext(e.name)
-                        if ext.lower() not in IMAGE_EXTS:
+                        media = media_of(e.name, stems)
+                        if not media:
                             continue
                         st = e.stat(follow_symlinks=False)
                         if not quiet:
                             col.check_file(lib, rel, st)
-                        comp = next((stem + c for c in COMPANION_EXTS if stem + c in names), None)
+                        comp = (next((stem + c for c in COMPANION_EXTS if stem + c in names), None)
+                                if media == "image" else None)
                         yield (posixpath.join(rel, e.name) if rel else e.name, st.st_size,
                                st.st_mtime, comp)
                         count += 1
@@ -352,11 +372,12 @@ def run_scan(job: Job) -> None:
         for path, size, mtime, comp in found:
             r = existing.get(path)
             if r is None:
+                ext = os.path.splitext(path)[1].lower()
                 con.execute(
-                    "INSERT INTO files(path, folder, name, ext, size, mtime, companion, status) "
-                    "VALUES(?,?,?,?,?,?,?, 'present')",
+                    "INSERT INTO files(path, folder, name, ext, size, mtime, companion, status, media) "
+                    "VALUES(?,?,?,?,?,?,?, 'present', ?)",
                     (path, posixpath.dirname(path), posixpath.basename(path),
-                     os.path.splitext(path)[1].lower(), size, mtime, comp))
+                     ext, size, mtime, comp, "video" if ext in VIDEO_EXTS else "image"))
                 todo.append((path, size))
             else:
                 changed = r["size"] != size or abs(r["mtime"] - mtime) > 1e-3
@@ -450,7 +471,9 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
                         "rh75", "make", "model", "taken_at", "software", "has_gps", "orientation",
                         "integrity", "severity", "analysis_ver", "integrity_detail",
                         "gray_fraction", "intact_fraction",
-                        "sharpness", "jpeg_quality", "bpp", "thumb", "error"]
+                        "sharpness", "jpeg_quality", "bpp", "thumb", "error",
+                        "media", "duration", "fps", "codec", "vhash"]
+                res.setdefault("media", "image")
                 vals = [res.get(c) for c in cols]
                 con.execute(
                     f"UPDATE files SET {', '.join(c + '=?' for c in cols)}, scanned_at=? WHERE path=?",
@@ -526,38 +549,60 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
 
 # ---------------------------------------------------------------- similarity
 def compute_similar(con, job: Job | None = None) -> None:
-    """Store pairs with pHash distance <= SIM_MAX_PDIST for files not yet compared."""
+    """Store pairs with pHash distance <= SIM_MAX_PDIST for files not yet compared.
+    Pictures are compared with pictures only; videos with videos by their frame hashes."""
     new_ids = [r[0] for r in con.execute(
         "SELECT id FROM files WHERE status='present' AND phash IS NOT NULL AND sim_at IS NULL")]
     if not new_ids:
         return
     rows = con.execute(
-        "SELECT id, phash, dhash FROM files WHERE status='present' AND phash IS NOT NULL").fetchall()
-    if len(rows) < 2:
-        return
-    ids = np.array([r["id"] for r in rows], dtype=np.int64)
-    ph = np.array([i64_to_u64(r["phash"]) for r in rows], dtype=np.uint64)
-    dh = np.array([i64_to_u64(r["dhash"]) for r in rows], dtype=np.uint64)
-    pos = {int(i): k for k, i in enumerate(ids)}
-    new_idx = np.array([pos[i] for i in new_ids if i in pos], dtype=np.int64)
-    pairs = []
-    chunk = 128
-    for s in range(0, len(new_idx), chunk):
-        sel = new_idx[s : s + chunk]
-        x = np.bitwise_count(ph[sel][:, None] ^ ph[None, :])
-        cand = np.argwhere(x <= SIM_MAX_PDIST)
-        for i, j in cand:
-            a, b = int(ids[sel[i]]), int(ids[j])
-            if a == b:
-                continue
-            dd = int(np.bitwise_count(dh[sel[i]] ^ dh[j]))
-            pairs.append((min(a, b), max(a, b), int(x[i, j]), dd))
-        if job:
-            job.update(message=M("worker.similar_progress", done=min(s + chunk, len(new_idx)), total=len(new_idx)))
+        "SELECT id, phash, dhash, media, vhash, duration FROM files WHERE status='present' AND phash IS NOT NULL").fetchall()
+    pairs = _video_pairs([r for r in rows if r["media"] == "video"], set(new_ids))
+    rows = [r for r in rows if r["media"] != "video"]
+    if len(rows) >= 2:
+        ids = np.array([r["id"] for r in rows], dtype=np.int64)
+        ph = np.array([i64_to_u64(r["phash"]) for r in rows], dtype=np.uint64)
+        dh = np.array([i64_to_u64(r["dhash"]) for r in rows], dtype=np.uint64)
+        pos = {int(i): k for k, i in enumerate(ids)}
+        new_idx = np.array([pos[i] for i in new_ids if i in pos], dtype=np.int64)
+        chunk = 128
+        for s in range(0, len(new_idx), chunk):
+            sel = new_idx[s : s + chunk]
+            x = np.bitwise_count(ph[sel][:, None] ^ ph[None, :])
+            cand = np.argwhere(x <= SIM_MAX_PDIST)
+            for i, j in cand:
+                a, b = int(ids[sel[i]]), int(ids[j])
+                if a == b:
+                    continue
+                dd = int(np.bitwise_count(dh[sel[i]] ^ dh[j]))
+                pairs.append((min(a, b), max(a, b), int(x[i, j]), dd))
+            if job:
+                job.update(message=M("worker.similar_progress", done=min(s + chunk, len(new_idx)), total=len(new_idx)))
     now = time.time()
     with tx(con):
         con.executemany("INSERT OR REPLACE INTO sim_pairs(a,b,pdist,ddist) VALUES(?,?,?,?)", pairs)
         con.executemany("UPDATE files SET sim_at=? WHERE id=?", [(now, i) for i in new_ids])
+
+
+def _video_pairs(rows: list, new: set[int]) -> list[tuple[int, int, int, int]]:
+    """Similar videos: frame hashes close (mean Hamming distance) and about the same length -
+    catches re-compressed copies (e.g. sent via a messenger). The mean distance is stored as
+    pdist and ddist, so the duplicate threshold works the same as for pictures (at most
+    VIDEO_MAX_DIST)."""
+    from .video import VIDEO_MAX_DIST, durations_match, frame_distance
+    out = []
+    for k, a in enumerate(rows):
+        for b in rows[k + 1:]:
+            if a["id"] not in new and b["id"] not in new:
+                continue
+            if not durations_match(a["duration"], b["duration"]):
+                continue
+            d = frame_distance(a["vhash"], b["vhash"])
+            if d is None or d > VIDEO_MAX_DIST:
+                continue
+            p = int(round(d))
+            out.append((min(a["id"], b["id"]), max(a["id"], b["id"]), p, p))
+    return out
 
 
 # ---------------------------------------------------------------- main loop

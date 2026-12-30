@@ -57,3 +57,11 @@ export function resolution(f) {
 }
 
 export const camera = (f) => [f?.make, f?.model].filter(Boolean).join(' ') || null
+
+// video length as m:ss (h:mm:ss from one hour on)
+export function clock(sec) {
+  if (sec == null) return ''
+  sec = Math.max(0, Math.round(sec))
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = String(sec % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`
+}

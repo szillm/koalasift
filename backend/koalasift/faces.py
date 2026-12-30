@@ -190,14 +190,18 @@ def embed(rgb: np.ndarray, kps: np.ndarray) -> np.ndarray:
 
 def process_file(path: str, orientation: int | None, sha: str, thumbs_dir: str) -> dict:
     """Detect and embed all faces of one image. Boxes are normalised (display orientation)."""
+    from . import video
     from .imaging import orient
-    img = Image.open(path)
-    if img.format == "JPEG":
-        img.draft("RGB", (DECODE_SIZE, DECODE_SIZE))
-    img.load()
-    if getattr(img, "is_animated", False):
-        img.seek(0)
-    img = orient(img.convert("RGB"), orientation)
+    if video.is_video(path):            # videos: faces on the poster frame
+        img = video.poster(path, DECODE_SIZE)
+    else:
+        img = Image.open(path)
+        if img.format == "JPEG":
+            img.draft("RGB", (DECODE_SIZE, DECODE_SIZE))
+        img.load()
+        if getattr(img, "is_animated", False):
+            img.seek(0)
+        img = orient(img.convert("RGB"), orientation)
     img.thumbnail((DECODE_SIZE, DECODE_SIZE), Image.Resampling.BILINEAR)
     rgb = np.asarray(img)
     h, w = rgb.shape[:2]

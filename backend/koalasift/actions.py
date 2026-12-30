@@ -296,7 +296,7 @@ def remove_files(ids: list[int], reason: str, label: str, dry_run: bool,
 _ANALYSIS_COLS = ["sha256", "format", "width", "height", "phash", "dhash", "rh25", "rh50", "rh75",
                   "make", "model", "taken_at", "software", "has_gps", "orientation", "integrity",
                   "severity", "analysis_ver", "integrity_detail", "gray_fraction", "intact_fraction",
-                  "sharpness", "jpeg_quality", "bpp", "thumb"]
+                  "sharpness", "jpeg_quality", "bpp", "thumb", "duration", "fps", "codec", "vhash"]
 
 
 def _restore_analysis(con, file_id: int, values: dict, path) -> None:

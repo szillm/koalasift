@@ -23,6 +23,7 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Configuration](#configuration)
 - [Picture folders and drives](#picture-folders-and-drives)
 - [Nextcloud](#nextcloud)
+- [Videos](#videos)
 - [Optional AI features](#optional-ai-features)
 - [Security](#security)
 - [Update, backup, uninstall](#update-backup-uninstall)
@@ -40,6 +41,7 @@ Detailed guide (NAS, Docker Desktop, drives, reverse proxy, all settings): [docs
 - **Suggestions:** memes, screenshots, greetings/stickers, photos of documents, poor quality and a separate WhatsApp area – based on a local AI classification plus file name, EXIF, sharpness and brightness. Every suggestion shows its reasons.
 - **People** (optional): local face recognition on the CPU; name and merge people, mark them as important so their images are protected everywhere.
 - **Review mode:** go through images one by one with the keyboard (`K` = **Keep**, `Delete` = **To remove**). A filmstrip groups **Series** (shots taken in a row): "keep the best, remove the rest".
+- **Videos:** a page of their own with filters (very short, screen recordings, WhatsApp clips, duplicates); playback in the browser, keep or remove like photos. See [Videos](#videos).
 - **Review basket:** all decisions are collected first and only applied when you say so.
 - **Cleanup** page: everything in the cleanup folder with origin, reason, time and size; **Restore** or **Delete permanently** (double confirmation).
 - **Safety:** **Dry run** on by default, **Undo** per action and batch, action **Log** (JSON/CSV), backup reminder before the first real change, moving keeps owner, permissions and modification time. Live Photos: the matching `.MOV`/`.MP4` always moves along.
@@ -177,6 +179,18 @@ Only needed if you want to clean a **Nextcloud data directory directly** (the fo
 
 Moving files at file level gives them new Nextcloud file ids: shares, tags and comments of moved files are lost. Without a Nextcloud source none of this appears. Details: [docs/install.md#nextcloud](docs/install.md#nextcloud).
 
+## Videos
+
+KoalaSift reads videos together with the photos: `.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`. A `.MOV`/`.MP4` next to a picture with the same name is the video part of a Live Photo and stays with its picture; it is not a video of its own.
+
+Per video the scan stores length, resolution (rotation applied), frame rate, codec, recording date (from the video tags, else from names like `VID-20240101-WA0001`), SHA-256, a poster frame and the picture hashes of five frames (at 10, 30, 50, 70 and 90 %). Only the SHA-256 reads the whole file; the rest decodes a few frames. A video that cannot be read, or has decoding errors at its start or end, counts as broken.
+
+- **Duplicates:** exact copies (same SHA-256) and similar ones (the five frames look alike and the length matches within 3 %, at least 1 s), e.g. a re-compressed copy sent via a messenger. The best copy is the one with the higher resolution and bit rate, then the original folder, then the oldest date.
+- **Suggestions:** very short videos (under 3 s), screen recordings (by name or phone-screen format without camera data) and forwarded WhatsApp clips get their own reasons; the AI classification and face recognition use the poster frame.
+- **Videos page:** grid with the length, filters, playback in the big view. Removing, the review basket, Undo, Restore and Delete permanently work as for photos.
+
+The image contains FFmpeg for this; nothing has to be installed on the host. The browser plays the original file; most browsers play H.264/H.265 MP4 and MOV, other formats may only show the poster frame.
+
 ## Optional AI features
 
 The models are **not** part of the image. They are downloaded on first use (button on the page) into `/data/models` and can be deleted again under **Settings → Models & storage**. Everything else works without them.
@@ -240,7 +254,7 @@ docker compose exec koalasift python -m koalasift.auth reset-password # Compose 
 
 **What about Live Photos?** A `.MOV`/`.MP4` file with the same name as the image always moves along.
 
-**Which formats are supported?** JPEG, PNG, HEIC/HEIF, WebP and GIF. Videos are not analysed.
+**Which formats are supported?** Pictures: JPEG, PNG, HEIC/HEIF, WebP and GIF. Videos: MP4, MOV, M4V, 3GP, AVI, MKV, WebM and MTS (see [Videos](#videos)).
 
 **Can I run several instances?** Yes: one folder (or env file) each, with its own `COMPOSE_PROJECT_NAME`, `KS_PORT` and `KS_DATA_HOST_PATH`.
 

@@ -5,7 +5,7 @@
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { thumbUrl } from '../lib/api.js'
-  import { dateLong } from '../lib/format.js'
+  import { clock, dateLong } from '../lib/format.js'
   import { t } from '../lib/i18n.js'
   import Icon from './Icon.svelte'
 
@@ -191,6 +191,7 @@
         <div class="noimg" data-testid="tile-noimg"><Icon name="broken" size={28} /><span class="small">{t('grid.not_displayable')}</span></div>
       {/if}
       {#if it.integrity && it.integrity !== 'ok'}<span class="flag" title={it.integrity_detail}><Icon name="warn" size={14} /></span>{/if}
+      {#if it.media === 'video'}<span class="vid" data-testid="video-badge"><Icon name="play" size={12} />{clock(it.duration)}</span>{/if}
       {#if badge}{@render badge(it)}{/if}
       {#if selected}
         <button class="check" onclick={(e) => { e.stopPropagation(); toggle(tl.i, e) }} aria-label={t('grid.select')}>
@@ -229,5 +230,7 @@
   .tile.selmode:focus-visible { outline: 2px solid var(--ks-text); outline-offset: 1px; }
   .tile.sel .check { opacity: 1; background: var(--accent); border-color: var(--accent); color: var(--ks-bg); }
   .flag { position: absolute; top: 8px; right: 8px; background: var(--ks-anthrazit); color: var(--ks-text); border-radius: 50%; width: 22px; height: 22px; display: grid; place-items: center; z-index: 2; }
+  .vid { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 3px; z-index: 2;
+    background: rgba(0,0,0,.62); color: #fff; font-size: .72rem; font-weight: 600; padding: 1px 7px 1px 4px; border-radius: 999px; pointer-events: none; }
   @media (hover: none) { .check { opacity: .8; } }
 </style>

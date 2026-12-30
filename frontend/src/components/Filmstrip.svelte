@@ -54,6 +54,7 @@
         data-testid={testid(d)} data-bin={f.bin || ''} data-id={f.id} tabindex={Math.abs(d) > side ? -1 : 0}
         onclick={() => onpick(i)}>
         {#if thumbUrl(f)}<img src={thumbUrl(f)} alt="" draggable="false" />{:else}<span class="noimg"><Icon name="broken" size={18} /></span>{/if}
+        {#if f.media === 'video'}<span class="play" data-testid="film-video"><Icon name="play" size={14} /></span>{/if}
       </button>
     {/each}
   </div>
@@ -71,6 +72,8 @@
   .th { position: absolute; top: 6px; left: calc(50% - 35px); width: 70px; height: 52px; padding: 0; border: 3px solid transparent;
     border-radius: 6px; overflow: visible; background: #222; cursor: pointer; transition: transform .22s ease, opacity .22s ease; }
   .th img, .th .noimg { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; border-radius: 3px; color: #999; }
+  .th .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none;
+    filter: drop-shadow(0 0 3px rgba(0,0,0,.8)); }
   .th.edge { opacity: 0; pointer-events: none; }
   .th.keep { border-color: rgb(60, 170, 90); }
   .th.remove { border-color: rgb(220, 60, 60); }

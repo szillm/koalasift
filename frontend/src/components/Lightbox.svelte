@@ -10,6 +10,7 @@
   import { t } from '../lib/i18n.js'
   import { api, previewUrl } from '../lib/api.js'
   import { toast } from '../lib/state.svelte.js'
+  import { clock } from '../lib/format.js'
   import Icon from './Icon.svelte'
   import ToastInline from './ToastInline.svelte'
   import FileInfo from './FileInfo.svelte'
@@ -69,6 +70,7 @@
   }
   function key(e) {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+    if (e.target.tagName === 'VIDEO' && [' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return   // player keys
     if (e.key === 'Escape') onclose()
     else if (e.key === 'ArrowRight') nav(1)
     else if (e.key === 'ArrowLeft') nav(-1)
@@ -91,7 +93,8 @@
     <div class="title"><div class="name">{item.name}</div><div class="path small" data-testid="lightbox-folder">{srcLabel(item.folder)}</div></div>
     <ToastInline />
     <span class="small muted count">{index + 1} / {items.length}</span>
-    <button class="icon-btn" class:on={scale > 1} title={t('lightbox.zoom')} onclick={() => (scale > 1 ? zs.reset() : zs.zoomAt(3))}><Icon name="zoom" /></button>
+    {#if item.media === 'video'}<span class="badge neutral" data-testid="lightbox-video"><Icon name="video" size={14} /> {clock(item.duration)}</span>{:else}
+    <button class="icon-btn" class:on={scale > 1} title={t('lightbox.zoom')} onclick={() => (scale > 1 ? zs.reset() : zs.zoomAt(3))}><Icon name="zoom" /></button>{/if}
     {#if actions}{@render actions(item)}{/if}
     {#if onkeep}<button class="btn success small" onclick={() => onkeep(item)} title="K"><Icon name="check" size={16} />{t('common.keep')}</button>{/if}
     {#if onremove}<button class="btn danger small" onclick={() => onremove(item)} title={t('keys.del')}><Icon name="cleanup" size={16} />{t('common.remove')}</button>{/if}

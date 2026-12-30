@@ -686,12 +686,20 @@ def preview(fid: int, v: str = ""):
     return FileResponse(p, media_type="image/webp", headers={"Cache-Control": cache})
 
 
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".3gp": "video/3gpp",
+               ".webm": "video/webm", ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".mts": "video/mp2t"}
+
+
 @app.get("/api/original/{fid}")
 def original(fid: int, v: str = ""):
     r = _file_row(fid)
     src = abs_path(r["path"])
     if r["status"] != "present" or not src.is_file():
         raise HTTPException(404)
+    if (r["media"] if "media" in r.keys() else "image") == "video":
+        # streamed as it is; FileResponse answers Range requests (206), so the browser can seek
+        mt = VIDEO_TYPES.get(os.path.splitext(r["path"])[1].lower(), "application/octet-stream")
+        return FileResponse(src, media_type=mt, headers={"Cache-Control": "private, no-cache"})
     if r["format"] in ("JPEG", "PNG", "WEBP", "GIF", "MPO"):
         mt = {"JPEG": "image/jpeg", "MPO": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp",
               "GIF": "image/gif"}[r["format"]]
@@ -1000,6 +1008,36 @@ def _folders_selected(con) -> int:
 
 
 # ---------------------------------------------------------------- "keep"
+VIDEO_FILTERS = ("all", "short", "screen", "whatsapp", "similar")
+
+
+@app.get("/api/videos")
+@filtered("items")
+def videos_list(filter: str = "all", folder: str = ""):
+    """Videos of the current selection with their hints (very short, screen recording,
+    WhatsApp, in a duplicate group); counts per filter for the tabs."""
+    from .dupes import compute_groups
+    from .suggest import video_hints
+    if filter not in VIDEO_FILTERS:
+        raise HTTPException(400, "filter")
+    cat = get_catalog()
+    vids = [f for f in cat.files.values() if f.get("media") == "video"
+            and (not folder or f["folder"] == folder or f["folder"].startswith(folder + "/"))]
+    in_group = {i for g in compute_groups(get_prefs()["similar_threshold"], "all") for i in g["ids"]}
+    items, counts = [], {k: 0 for k in VIDEO_FILTERS}
+    for f in vids:
+        h = video_hints(f)
+        h["similar"] = f["id"] in in_group
+        if sources.SRC.get() is None or sources.in_filter(f["path"]):
+            counts["all"] += 1
+            for k in ("short", "screen", "whatsapp", "similar"):
+                counts[k] += int(h[k])
+        if filter == "all" or h[filter]:
+            items.append({**public(f), "hints": h})
+    items.sort(key=lambda x: (x.get("taken_at") or "9999", x["path"]))
+    return {"items": items, "total": len(items), "counts": counts}
+
+
 @app.get("/api/kept")
 @filtered("items")
 def kept_list():

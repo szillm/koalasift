@@ -31,7 +31,7 @@ This guide covers the details. The short version is in the [README](../README.md
 - Docker: on Linux Docker Engine with Compose v2, on Windows/macOS [Docker Desktop](https://www.docker.com/products/docker-desktop/). Images exist for `linux/amd64` and `linux/arm64` (e.g. a Raspberry Pi 4/5 with a 64-bit system).
 - **Memory:** 4 GB for the container are recommended (the default limit in `compose.yaml`, `KS_MEM=4g`). The web interface alone needs about 1 GB; scans and especially face recognition need more (about 0.5 GB per parallel face process, 3 by default, adjustable in the settings). With 2 GB it works for scans without the AI features.
 - **CPU:** any modern CPU. The scan uses 4 parallel workers by default; the number and the CPU priority are in **Settings → Scan**. `compose.split.yaml` can also set hard CPU limits.
-- **Disk space** for the data folder: about 30–60 KB per image for thumbnails and previews (the preview cache is limited to 10 GB by default, adjustable in the settings), plus about 350 MB if you download both AI models.
+- **Disk space** for the data folder: about 30–60 KB per image or video for thumbnails and previews (the preview cache is limited to 10 GB by default, adjustable in the settings), plus about 350 MB if you download both AI models.
 - **Internet** only for pulling the image and, once, for downloading the AI models (only when you start that).
 
 ## Option 1: docker run
@@ -213,6 +213,12 @@ If you build yourself: `COMPOSE_FILE=compose.yaml:compose.build.yaml:compose.dri
 **Owners and permissions:** new folders and replacement copies get the owner from `PUID`/`PGID` (without them: the owner of the neighbouring files); in Nextcloud sources the owner of the Nextcloud files. On NTFS/exFAT/SMB without Unix permissions KoalaSift simply skips setting owners; everything else works the same.
 
 **Missing permissions:** if **Scan folders** or the scan finds folders or images it cannot read, a warning appears on the overview and the folders page instead of silently leaving them out. Each entry shows path, owner, permissions and reason – "skipped" (KoalaSift itself cannot read it; it is missing from the folder tree and the index) or "wrong owner" (KoalaSift can read it, but the owner of the source or Nextcloud cannot) – plus a `chown` command to copy. Run it on the host (not in the container), then repeat **Scan folders**. KoalaSift never changes permissions by itself.
+
+## Videos
+
+Videos (`.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`) are scanned together with the photos; there is no setting to switch this on. The image contains FFmpeg (`ffmpeg`, `ffprobe`) for reading them, nothing is installed on the host. Per video the scan reads the metadata, decodes a poster frame, five frames for the duplicate search and the first and last seconds for the integrity check, and computes the SHA-256 (the only step that reads the whole file). A video takes about as long as a few photos; very large files mostly cost the time to read them once.
+
+The `.MOV`/`.MP4` part of a Live Photo (same name as a picture in the same folder) stays a companion of the picture and is not listed as a video. Videos are played by the browser from the original file (`/api/original/…`, with HTTP range requests, so seeking works); a reverse proxy must pass the `Range` header (all common ones do). Formats the browser cannot play show the poster frame.
 
 ## The cleanup folder
 

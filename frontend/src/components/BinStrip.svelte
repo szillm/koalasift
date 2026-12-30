@@ -22,6 +22,7 @@
         {#each bins[b].slice(0, 60) as f (f.id)}
           <button class="th" class:cur={current && current.id === f.id} title={f.name} onclick={() => onpick && onpick(f)}>
             {#if thumbUrl(f)}<img src={thumbUrl(f)} alt="" loading="lazy" />{:else}<span class="noimg"><Icon name="broken" size={22} /></span>{/if}
+            {#if f.media === 'video'}<span class="play"><Icon name="play" size={14} /></span>{/if}
           </button>
         {:else}
           <span class="empty small">{t('bins.empty_' + b)}</span>
@@ -44,6 +45,8 @@
     background: #222; cursor: pointer; }
   .th.cur { border-color: var(--ks-text, #fff); }
   .th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .th { position: relative; }
+  .th .play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; pointer-events: none; filter: drop-shadow(0 0 3px rgba(0,0,0,.8)); }
   .empty { color: #999; }
   .noimg { display: grid; place-items: center; width: 100%; height: 100%; color: #999; }
   .check { align-self: center; }
