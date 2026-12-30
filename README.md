@@ -6,7 +6,7 @@ Deutsch: [README.de.md](README.de.md)
 
 *Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
 
-**Version 0.9.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+**Version 0.10.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ![A broken image next to its intact copy](docs/screenshots/compare.png)
 
@@ -40,7 +40,7 @@ Detailed guide (NAS, Docker Desktop, drives, reverse proxy, all settings): [docs
 - **Broken images** in two levels: *broken* (truncated, zero bytes, decoding errors, typical abort patterns such as a grey block) and **Suspect** (only visually conspicuous). **Replace** a broken image with an intact copy only on evidence: the intact part is compared tile by tile; name or date alone are never enough.
 - **Duplicates:** exact and similar copies, also across sources. KoalaSift suggests the **Best image** (intact › resolution › camera EXIF › folder with role Original › oldest date). Bulk rules with preview.
 - **Suggestions:** memes, screenshots, greetings/stickers, photos of documents, poor quality and a separate WhatsApp area – based on a local AI classification plus file name, EXIF, sharpness and brightness. Every suggestion shows its reasons.
-- **People** (optional): local face recognition on the CPU; name and merge people, mark them as important so their images are protected everywhere.
+- **People** (optional): local face recognition on the CPU, also on videos; name and merge people, mark them as important so their images are protected everywhere. Two face models to choose from (Settings → People): OpenCV YuNet + SFace (free licence, default) or InsightFace (more accurate, non-commercial only).
 - **Review mode:** go through images one by one with the keyboard (`K` = **Keep**, `Delete` = **To remove**). A filmstrip groups **Series** (shots taken in a row): "keep the best, remove the rest".
 - **Videos:** a page of their own with filters (very short, screen recordings, WhatsApp clips, duplicates); playback in the browser, keep or remove like photos. See [Videos](#videos).
 - **Organize:** events built from date and GPS, suggestions for pictures without date, virtual albums and a folder structure from a template, with preview and Undo. See [Organize](#organize).
@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
 
-The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.9.0` instead of `latest` if you want to update deliberately.
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.10.0` instead of `latest` if you want to update deliberately.
 
 ## Docker Compose
 
@@ -211,7 +211,8 @@ The models are **not** part of the image. They are downloaded on first use (butt
 | Feature | Model | Size | License |
 |---|---|---|---|
 | Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova | ~150 MB | MIT ([model card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
-| People | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** ([InsightFace](https://github.com/deepinsight/insightface#license)) |
+| People (default) | OpenCV Zoo YuNet + SFace (`face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx`) | ~39 MB | MIT / Apache-2.0 ([OpenCV Zoo](https://github.com/opencv/opencv_zoo)) |
+| People (alternative) | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** ([InsightFace](https://github.com/deepinsight/insightface#license)) |
 | Place names of events | GeoNames *cities15000* (city list, not a model) | ~3 MB download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
 
 All analysis runs locally on the CPU; no images leave your computer.
@@ -290,10 +291,11 @@ closed product), a commercial license is available on request – open an issue 
 [@szillm](https://github.com/szillm) on GitHub.
 
 **Model licenses:** the AI models are not part of this repository or the image and are only
-downloaded when you start them. CLIP ViT-B/32 is MIT licensed. The InsightFace *buffalo_l* models
-are licensed for **non-commercial research purposes only** (the InsightFace code itself is MIT).
-That fits a private photo collection; for commercial use do not download the face model, or obtain
-a license from InsightFace. All third-party components and their licenses are listed in
+downloaded when you start them. CLIP ViT-B/32 is MIT licensed, the default face model (OpenCV
+YuNet + SFace) is MIT / Apache-2.0. The alternative InsightFace *buffalo_l* models are licensed for
+**non-commercial research purposes only** (the InsightFace code itself is MIT). That fits a private
+photo collection; for commercial use keep the default face model, or obtain a license from
+InsightFace. All third-party components and their licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Trademarks

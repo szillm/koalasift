@@ -612,7 +612,7 @@ EN_DIRS = {"Fotos": "Photos", "Handy": "Phone", "Kaputt": "Broken", "Event": "Ev
            "Screenshots": "Screenshots", "Regression": "Regression", "Ersatz": "Replacements", "Heil": "Healthy",
            "Unsicher Test": "Unsure test", "Original": "Original", "Kopie": "Copy", "WhatsApp Test": "WhatsApp test",
            "Videos": "Videos", "Reisen": "Travels", "Portugal": "Portugal", "Kamera": "Camera",
-           "WhatsApp": "WhatsApp"}
+           "WhatsApp": "WhatsApp", "Personenvideos": "People videos"}
 EN_FILES = (("Foto ", "Photo "), ("Hintergrund ", "Background "), ("Logo Entwurf", "Logo draft"),
             ("Spruch ", "Quote "), ("Notizen", "Notes"), ("Dokument", "Document"), ("Flasche", "Bottle"),
             ("Nachtaufnahme", "Night shot"), ("Serie Foto ", "Series photo "), ("Urlaubsbild", "Holiday picture"))
@@ -1010,6 +1010,7 @@ class Library:
         self.whatsapp_test()
         self.videos()
         self.travels()
+        self.face_videos()
 
     # ------------------------------------------------------------------ Fotos/Handy + Sicherung/Handy Kopie
     def handy(self) -> None:
@@ -1417,6 +1418,26 @@ class Library:
         rel = self.rel(*wa, src.rsplit("/", 1)[-1])
         copy(self.path(src), self.path(rel))
         self.note(rel, kind="screenshot", category="screenshot", wa_sub="screenshot", dupe_of=src)
+
+    # ------------------------------------------------------------------ Personenvideos (faces on videos)
+    def face_videos(self) -> None:
+        """Two clips with a person (added later, own top folder so no other count changes):
+        one shows the person from the start (face on the poster frame), in the other the
+        person only appears after 40 % (poster frame without a face, later frames with)."""
+        if not have_ffmpeg():
+            return
+        fps, n = 10, 40
+        for k, (when, start) in enumerate(((dt.datetime(2023, 6, 10, 10, 15, 0), 0),
+                                           (dt.datetime(2023, 6, 10, 10, 18, 30), 16))):
+            im, faces = people_scene(self.faces, 9200 + k, 720, 480, ["p1"], size=(0.32, 0.36))
+            empty = room(9200 + k, 720, 480).convert("RGB")
+            a, b = np.asarray(im), np.asarray(empty)
+            frames = [np.ascontiguousarray((a if i >= start else b)[:, i * 2:i * 2 + 640]) for i in range(n)]
+            rel = self.rel("Personenvideos", f"VID_{when:%Y%m%d_%H%M%S}.mp4")
+            encode_video(self.path(rel), frames, fps, when)
+            set_time(self.path(rel), when)
+            self.note(rel, kind="video-face", media="video", duration=n / fps, persons=["p1"],
+                      face_from=start / n, taken_at=when.isoformat())
 
     # ------------------------------------------------------------------ Fotos/Videos (+ copies in Sicherung)
     def videos(self) -> None:

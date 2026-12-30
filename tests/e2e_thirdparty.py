@@ -220,7 +220,7 @@ def main():
 
     # ---- nothing outside the picture folder and the data folder was touched
     stray = [p for p in os.listdir(LIB) if p not in ("Fotos", "Sicherung", "Bilder", "Regression", "Unsicher Test",
-                                                    "WhatsApp Test", "Reisen", "Travels", CDIR, ".koalasift-id")]
+                                                    "WhatsApp Test", "Reisen", "Travels", "Personenvideos", "People videos", CDIR, ".koalasift-id")]
     ids = subprocess.run(["stat", "-c", "%u:%g", os.path.join(os.path.dirname(LIB), "koalasift-data")],
                          capture_output=True, text=True).stdout.strip()
     check("data folder created by Docker belongs to PUID:PGID", ids == f"{PUID}:{PGID}", ids)

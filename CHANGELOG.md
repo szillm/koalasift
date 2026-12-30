@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.10.0] – 2026-12-31
+
+### Added
+- **Face model with a free license:** OpenCV YuNet (detection, MIT) and SFace (recognition,
+  Apache-2.0), about 39 MB, downloaded on first use and checked by checksum. It is the default for
+  new installations and can also be used commercially. InsightFace *buffalo_l* (non-commercial
+  only) stays available; installations that already use it keep it.
+- Choice of the face model under **Settings → People**. Switching re-runs face detection; named
+  people, marks and assignments are carried over by face position.
+- Faces on videos: the poster frame and, if it shows no face, two later frames are checked, so
+  people pages, events and the protection of important people also cover videos.
+
 ## [0.9.0] – 2026-12-31
 
 ### Added
@@ -74,5 +86,6 @@ First public release (beta).
   for pull requests, a trademark policy (TRADEMARKS.md), contributing guidelines, a code of
   conduct, a security policy and third-party notices (THIRD_PARTY_NOTICES.md).
 
+[0.10.0]: https://github.com/szillm/koalasift/releases/tag/v0.10.0
 [0.9.0]: https://github.com/szillm/koalasift/releases/tag/v0.9.0
 [0.8.2]: https://github.com/szillm/koalasift/releases/tag/v0.8.2

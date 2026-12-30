@@ -269,11 +269,14 @@ Beide KI-Funktionen sind optional und laufen lokal auf der CPU. Die Modelle sind
 | Funktion | Modell | Größe | Lizenz |
 |---|---|---|---|
 | Vorschläge | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova (`data/models/clip`) | ca. 150 MB | MIT |
-| Personen | InsightFace *buffalo_l*: `det_10g.onnx`, `w600k_r50.onnx` (`data/models/buffalo_l`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
+| Personen (Standard) | OpenCV Zoo YuNet + SFace: `face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx` (`data/models/opencv_face`) | ca. 39 MB | MIT / Apache-2.0 |
+| Personen (Alternative) | InsightFace *buffalo_l*: `det_10g.onnx`, `w600k_r50.onnx` (`data/models/buffalo_l`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
 
-Der InsightFace-Code steht unter MIT, die vortrainierten Modelle nicht. Für eine private Fotosammlung passt das; wer KoalaSift kommerziell einsetzt, lädt das Gesichtsmodell nicht oder braucht eine Lizenz von InsightFace. Alle anderen Funktionen arbeiten ohne dieses Modell.
+Das Gesichtsmodell wählst du unter **Einstellungen → Personen**. Neue Installationen nutzen OpenCV YuNet + SFace (freie Lizenz); Installationen, die schon InsightFace nutzen, behalten es. Gesichter der beiden Modelle lassen sich nicht vergleichen: Beim Wechsel werden die erkannten Gesichter entfernt, und der nächste Lauf **Gesichter erkennen** findet sie mit dem neuen Modell wieder. Namen und Markierungen bleiben; Gesichter an derselben Stelle behalten ihre Person, der Rest wird neu gruppiert. Videos werden auf dem Vorschaubild durchsucht (und auf zwei weiteren Bildern, wenn es kein Gesicht zeigt).
 
-Die Download-Adressen lassen sich mit `KS_CLIP_MODEL_URL` und `KS_FACE_MODEL_URL` ändern (z. B. für einen lokalen Spiegel).
+Der InsightFace-Code steht unter MIT, die vortrainierten Modelle nicht. Für eine private Fotosammlung passt das; wer KoalaSift kommerziell einsetzt, bleibt beim OpenCV-Modell oder braucht eine Lizenz von InsightFace. Alle anderen Funktionen arbeiten ohne Gesichtsmodell.
+
+Die Download-Adressen lassen sich mit `KS_CLIP_MODEL_URL`, `KS_FACE_MODEL_URL`, `KS_FACE_CV_DET_URL` und `KS_FACE_CV_REC_URL` ändern (z. B. für einen lokalen Spiegel).
 
 ## Netz, Reverse Proxy und Sicherheit
 
@@ -357,7 +360,8 @@ Gesetzt per `-e` (`docker run`) oder in der `.env` (Compose). Einstellungen wie 
 | Variable | Bedeutung |
 |---|---|
 | `KS_CLIP_MODEL_URL` | Andere Download-Adresse für das CLIP-Modell |
-| `KS_FACE_MODEL_URL` | Andere Download-Adresse für das Gesichtsmodell (`buffalo_l.zip`) |
+| `KS_FACE_MODEL_URL` | Andere Download-Adresse für das InsightFace-Gesichtsmodell (`buffalo_l.zip`) |
+| `KS_FACE_CV_DET_URL`, `KS_FACE_CV_REC_URL` | Andere Download-Adressen für die OpenCV-Gesichtsmodelle (YuNet, SFace; die sha256 muss passen) |
 | `KS_GEONAMES_URL` | Andere Download-Adresse für die GeoNames-Städteliste (`cities15000.zip`) |
 
 ## Update
@@ -372,7 +376,7 @@ docker run -d --name koalasift ...    # derselbe Befehl wie vorher
 docker compose pull && docker compose up -d
 ```
 
-Dein Datenordner bleibt; Index und Entscheidungen bleiben erhalten. Neue Versionen stehen im [CHANGELOG](../CHANGELOG.md). Bei einer festen Version (`KS_IMAGE_TAG=0.9.0`) zum Aktualisieren den Tag ändern.
+Dein Datenordner bleibt; Index und Entscheidungen bleiben erhalten. Neue Versionen stehen im [CHANGELOG](../CHANGELOG.md). Bei einer festen Version (`KS_IMAGE_TAG=0.10.0`) zum Aktualisieren den Tag ändern.
 
 ## Sicherung
 

@@ -87,6 +87,11 @@ CREATE TABLE IF NOT EXISTS faces (
 CREATE TABLE IF NOT EXISTS face_scan (
     sha TEXT PRIMARY KEY, n INTEGER, ver INTEGER, at REAL, error TEXT
 ) WITHOUT ROWID;
+-- boxes of the previous face model after a switch, until the file was processed again
+CREATE TABLE IF NOT EXISTS face_old (
+    sha TEXT NOT NULL, idx INTEGER NOT NULL, x REAL, y REAL, w REAL, h REAL,
+    PRIMARY KEY (sha, idx)
+) WITHOUT ROWID;
 
 -- CLIP classification (module C), keyed by file content
 CREATE TABLE IF NOT EXISTS ai_scan (
@@ -313,6 +318,8 @@ MIGRATIONS = [
     ("main", "files", "vhash", "TEXT"),       # videos: pHash of 5 frames (hex, comma separated)
     ("main", "files", "lat", "REAL"),         # GPS position (decimal degrees), NULL = none / not read yet
     ("main", "files", "lon", "REAL"),
+    ("main", "faces", "backend", "TEXT"),     # face model: opencv | insightface (NULL = insightface)
+    ("main", "face_scan", "backend", "TEXT"),
 ]
 
 

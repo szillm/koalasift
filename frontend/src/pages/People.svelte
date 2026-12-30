@@ -39,7 +39,8 @@
   })
 
   async function loadModels() {
-    const ok = await confirmDialog(t('people.models_title'), t('people.models_confirm', { mb: status.model_mb, url: status.model_url }),
+    const key = status.backend === 'opencv' ? 'people.models_confirm_cv' : 'people.models_confirm'
+    const ok = await confirmDialog(t('people.models_title'), t(key, { mb: status.model_mb, url: status.model_url }),
       { okLabel: t('people.models_load') })
     if (!ok) return
     try { await api.post('/api/faces/models') } catch (e) { toast(e.message, { kind: 'error' }) }
@@ -118,6 +119,7 @@
     <aside class="card side">
       <h2>{t('people.detect')}</h2>
       {#if status}
+        <div class="kv"><span>{t('people.model_name')}</span><a href="#/settings" data-testid="faces-backend">{t('faces.backend.' + status.backend)}</a></div>
         <div class="kv"><span>{t('people.models')}</span><b>{status.models ? t('people.models_ok') : t('people.models_missing')}</b></div>
         <div class="kv"><span>{t('people.in_scope')}</span><b>{num(status.images_in_scope)}</b></div>
         <div class="kv"><span>{t('people.done')}</span><b>{num(status.done)}</b></div>
@@ -131,7 +133,7 @@
         {#if startWhy}<Why {...startWhy} testid="faces-why" />{/if}
         {#if !status.models}
           <button class="btn" onclick={loadModels} disabled={busy} title={busy ? jobBusyReason(t) : ''} data-testid="models-btn"><Icon name="download" size={18} />{t('people.models_load')}</button>
-          <div class="small muted">{t('people.models_note')}</div>
+          <div class="small muted">{t(status.backend === 'opencv' ? 'people.models_note_cv' : 'people.models_note')}</div>
         {/if}
         <div class="small muted">{t('people.scope_note')}</div>
       {/if}

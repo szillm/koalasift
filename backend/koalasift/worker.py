@@ -82,10 +82,10 @@ def _analyze_task(args):
 
 
 def _face_task(args):
-    path_rel, orientation, sha = args
+    path_rel, orientation, sha, backend = args
     try:
         from . import faces
-        return sha, faces.process_file(str(abs_path(path_rel)), orientation, sha, str(settings.thumbs_dir)), None
+        return sha, faces.process_file(str(abs_path(path_rel)), orientation, sha, str(settings.thumbs_dir), backend), None
     except Exception as e:
         return sha, None, f"{type(e).__name__}: {e}"[:300]
 
@@ -614,17 +614,18 @@ def _job_error(e: Exception) -> str:
 
 def run_models(job: Job) -> None:
     from . import faces
-    faces.download_models(job)
+    faces.download_models(job, faces.pin_backend(job.con))
 
 
 def run_faces(job: Job) -> None:
     """Face detection + recognition for the current selection, then grouping into persons."""
     from . import faces
     con = job.con
-    if not faces.models_present():
+    backend = faces.pin_backend(con)
+    if not faces.models_present(backend):
         raise RuntimeError(M("worker.face_models_missing"))
     prefs = get_prefs(con)
-    todo = [t for t in faces.todo(con) if _reachable(t[0])]        # originals of unplugged drives: later
+    todo = [t for t in faces.todo(con, backend) if _reachable(t[0])]        # originals of unplugged drives: later
     job.update(force=True, phase=M("worker.phase_faces"), total=len(todo), done=0, errors=0,
                bytes_total=sum(t[3] for t in todo), bytes_done=0,
                message=M("worker.faces_todo", n=len(todo)))
@@ -648,11 +649,14 @@ def run_faces(job: Job) -> None:
                     con.execute("DELETE FROM faces WHERE sha=?", (sha,))
                     fl = (res or {}).get("faces", [])
                     for f in fl:
-                        con.execute("INSERT INTO faces(sha, idx, x, y, w, h, score, emb, thumb) "
-                                    "VALUES(?,?,?,?,?,?,?,?,?)",
-                                    (sha, f["idx"], f["x"], f["y"], f["w"], f["h"], f["score"], f["emb"], f["thumb"]))
-                    con.execute("INSERT OR REPLACE INTO face_scan(sha, n, ver, at, error) VALUES(?,?,?,?,?)",
-                                (sha, len(fl), faces.FACE_VER, time.time(), err))
+                        con.execute("INSERT INTO faces(sha, idx, x, y, w, h, score, emb, thumb, backend) "
+                                    "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                    (sha, f["idx"], f["x"], f["y"], f["w"], f["h"], f["score"], f["emb"], f["thumb"],
+                                     backend))
+                    con.execute("INSERT OR REPLACE INTO face_scan(sha, n, ver, at, error, backend) VALUES(?,?,?,?,?,?)",
+                                (sha, len(fl), faces.FACE_VER, time.time(), err, backend))
+                    if not err:
+                        faces.remap(con, sha)       # after a model switch: persons follow their faces
             buf.clear()
 
         def drain(block: bool):
@@ -674,7 +678,7 @@ def run_faces(job: Job) -> None:
             while queue or inflight:
                 while queue and len(inflight) < workers * 2:
                     path, orientation, sha, _ = queue.pop()
-                    inflight[sha] = pool.apply_async(_face_task, ((path, orientation, sha),))
+                    inflight[sha] = pool.apply_async(_face_task, ((path, orientation, sha, backend),))
                 time.sleep(0.05)
                 drain(block=False)
                 if len(buf) >= 10:

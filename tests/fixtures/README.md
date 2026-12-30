@@ -82,8 +82,9 @@ Paths below `testuser/files/` (layout `nextcloud`):
 | `Reisen/Portugal` | 15 | Organize fixtures (only `tests/e2e_organize.py` selects `Reisen`): a trip with phone EXIF and GPS, 8 photos in Lisbon from 2023-05-12 10:00 and 7 in Porto from 2023-05-15 11:00, two of each with persons (two events with place names) |
 | `Reisen/Portugal/Kamera` | 1 | another picture with the same file name as Lisbon #3 (name conflict in the folder structure) |
 | `Reisen/WhatsApp` | 4 | undated WhatsApp-like copies without EXIF: `IMG-<date>-WA0001.jpg` (Lisbon #2), `IMG-<date>-WA0002.jpg` (Porto #3), `Urlaubsbild.jpg` (Lisbon #5, no date in the name) and `IMG-20230513-WA0003.jpg`, a night picture that belongs to no event (suggested additions) |
+| `Personenvideos` | 2 videos | faces on videos (only `tests/e2e_faces_cv.py` selects it): a person on the poster frame, and a clip where the person appears only after 40 % (later frames are searched) |
 
-In total 460 pictures, 8 videos and the video part of one live photo. Five synthetic "persons" (see below) appear in about
+In total 460 pictures, 10 videos and the video part of one live photo. Five synthetic "persons" (see below) appear in about
 200 pictures with about 450 faces.
 
 ### regression.json

@@ -910,5 +910,18 @@
   "settings.events_gap": "New event after (hours without a picture)",
   "settings.events_km": "… or after a position jump of (km)",
   "settings.events_min": "Minimum pictures per event",
-  "settings.events_hint": "Takes effect the next time the events are built. Your titles and decisions are kept."
+  "settings.events_hint": "Takes effect the next time the events are built. Your titles and decisions are kept.",
+  "people.models_confirm_cv": "About {mb} MB (OpenCV Zoo: YuNet face detection and SFace face recognition) will be downloaded once from the internet and stored in data/models:\n{url}\n\nRecognition itself then runs completely locally.\n\nLicense: MIT (YuNet) and Apache-2.0 (SFace) – free to use, also commercially.",
+  "people.models_note_cv": "About 39 MB, once. After that everything runs locally. Licence: MIT / Apache-2.0.",
+  "people.model_name": "Face model",
+  "faces.backend.opencv": "OpenCV (YuNet + SFace)",
+  "faces.backend.insightface": "InsightFace (buffalo_l)",
+  "faces.backend_hint.opencv": "Free licence (MIT / Apache-2.0), also for commercial use. About 39 MB. Recognises people well; with many similar-looking people a bit less reliable than InsightFace.",
+  "faces.backend_hint.insightface": "Most accurate. About 280 MB. Licence: non-commercial research use only – do not use it commercially.",
+  "settings.faces_title": "People",
+  "settings.faces_model": "Face model",
+  "settings.faces_hint": "Both models run locally on the CPU. The models are downloaded on the People page when you first use them.",
+  "settings.faces_switch_title": "Switch the face model?",
+  "settings.faces_switch_confirm": "Faces found with the two models cannot be compared. Switching removes the {n} detected faces; then start “Detect faces” on the People page again.\n\nNames and marks of persons stay. Faces found again at the same place in a picture keep their person; all other faces are grouped again and may need to be named again.",
+  "settings.faces_switched": "Face model switched – start “Detect faces” on the People page"
 }

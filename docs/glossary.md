@@ -18,6 +18,7 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Broken images | Kaputte Bilder | Images with damaged data |
 | Duplicates | Dubletten | Exact and similar copies |
 | People | Personen | Face groups |
+| Face model | Gesichtsmodell | OpenCV (YuNet + SFace, default) or InsightFace (buffalo_l) |
 | Suggestions | Vorschläge | Images the AI proposes to remove (memes, screenshots, …) |
 | Review mode | Durchklicken | Going through images one by one with the keyboard |
 | Review basket | Sammelkorb | Collected decisions before they are applied |

@@ -6,7 +6,7 @@ English: [README.md](README.md)
 
 *Selbst gehostetes Aufräum-Werkzeug für große Fotosammlungen: kaputte Bilder, Dubletten und Überflüssiges finden und sicher aufräumen. Läuft lokal in Docker, ohne Cloud-Dienste.*
 
-**Version 0.9.0 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
+**Version 0.10.0 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
 
 ![Kaputtes Bild neben der heilen Kopie](docs/screenshots/compare.png)
 
@@ -40,7 +40,7 @@ Ausführliche Anleitung (NAS, Docker Desktop, Laufwerke, Reverse Proxy, alle Ein
 - **Kaputte Bilder** in zwei Stufen: *kaputt* (abgeschnitten, Null-Bytes, Dekodierfehler, typische Abbruchmuster wie ein grauer Block) und **Verdächtig** (nur optisch auffällig). **Ersetzen** durch eine heile Kopie nur mit Beleg: Der intakte Bildteil wird Kachel für Kachel verglichen; Name oder Datum allein reichen nie.
 - **Dubletten:** exakte und ähnliche Kopien, auch quellenübergreifend. KoalaSift schlägt das **Beste Bild** vor (intakt › Auflösung › Kamera-EXIF › Ordner mit Rolle Original › ältestes Datum). Massenregeln mit Vorschau.
 - **Vorschläge:** Memes, Screenshots, Grüße/Sticker, Fotos von Dokumenten, schlechte Qualität und ein eigener WhatsApp-Bereich – auf Grundlage einer lokalen KI-Einstufung plus Dateiname, EXIF, Schärfe und Helligkeit. Jeder Vorschlag nennt seine Gründe.
-- **Personen** (optional): lokale Gesichtserkennung auf der CPU; Personen benennen, zusammenführen und als wichtig markieren, damit ihre Bilder überall geschützt sind.
+- **Personen** (optional): lokale Gesichtserkennung auf der CPU, auch in Videos; Personen benennen, zusammenführen und als wichtig markieren, damit ihre Bilder überall geschützt sind. Zwei Gesichtsmodelle zur Wahl (Einstellungen → Personen): OpenCV YuNet + SFace (freie Lizenz, Standard) oder InsightFace (genauer, nur nicht-kommerziell).
 - **Durchklicken:** Bild für Bild mit der Tastatur (`K` = **Bleibt**, `Entf` = **Wird entfernt**). Ein Filmstreifen fasst **Serien** zusammen (kurz nacheinander aufgenommen): „Bestes behalten, Rest entfernen“.
 - **Videos:** eigene Seite mit Filtern (sehr kurz, Bildschirmaufnahmen, WhatsApp-Clips, Dubletten); Abspielen im Browser, behalten oder aussortieren wie Fotos. Siehe [Videos](#videos).
 - **Einsortieren:** Ereignisse aus Datum und GPS, Vorschläge für Bilder ohne Datum, virtuelle Alben und eine Ordnerstruktur nach Vorlage, mit Vorschau und Rückgängig. Siehe [Einsortieren](#einsortieren).
@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Danach `http://<IP>:8765` öffnen und mit den [ersten Schritten](#erste-schritte) weitermachen.
 
-Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.9.0`.
+Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.10.0`.
 
 ## Docker Compose
 
@@ -211,7 +211,8 @@ Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung
 | Funktion | Modell | Größe | Lizenz |
 |---|---|---|---|
 | Vorschläge | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova | ca. 150 MB | MIT ([Model Card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
-| Personen | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
+| Personen (Standard) | OpenCV Zoo YuNet + SFace (`face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx`) | ca. 39 MB | MIT / Apache-2.0 ([OpenCV Zoo](https://github.com/opencv/opencv_zoo)) |
+| Personen (Alternative) | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
 | Ortsnamen von Ereignissen | GeoNames *cities15000* (Städteliste, kein Modell) | ca. 3 MB Download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
 
 Die gesamte Analyse läuft lokal auf der CPU; keine Bilder verlassen deinen Rechner.
@@ -291,10 +292,11 @@ eines geschlossenen Produkts), gibt es auf Anfrage eine kommerzielle Lizenz – 
 das GitHub-Profil von [@szillm](https://github.com/szillm).
 
 **Modell-Lizenzen:** Die KI-Modelle sind weder im Repository noch im Image enthalten und werden
-erst geladen, wenn du sie startest. CLIP ViT-B/32 steht unter MIT. Die InsightFace-Modelle
-*buffalo_l* sind **nur für nicht-kommerzielle Forschungszwecke** lizenziert (der InsightFace-Code
-selbst ist MIT). Für eine private Fotosammlung passt das; wer KoalaSift kommerziell einsetzt, lädt
-das Gesichtsmodell nicht oder braucht eine Lizenz von InsightFace. Alle Komponenten von
+erst geladen, wenn du sie startest. CLIP ViT-B/32 steht unter MIT, das Standard-Gesichtsmodell
+(OpenCV YuNet + SFace) unter MIT / Apache-2.0. Die alternativen InsightFace-Modelle *buffalo_l* sind
+**nur für nicht-kommerzielle Forschungszwecke** lizenziert (der InsightFace-Code selbst ist MIT). Für
+eine private Fotosammlung passt das; wer KoalaSift kommerziell einsetzt, bleibt beim
+Standard-Gesichtsmodell oder braucht eine Lizenz von InsightFace. Alle Komponenten von
 Drittanbietern und ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Marken

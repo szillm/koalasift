@@ -30,6 +30,12 @@ def main():
     code, _, out = E.raw_post("/api/login", {"username": E.USER, "password": E.PASS}, use_jar=True)
     check("login", code == 200, f"{code} {out}")
     st = req("GET", "/api/faces/status")
+    if not st["backends"]["insightface"]:
+        check("new install: free OpenCV face model is the default", st["backend"] == "opencv", st["backend"])
+    # this suite (and the suites after it) use InsightFace; tests/e2e_faces_cv.py covers OpenCV
+    sw = req("POST", "/api/faces/backend", {"backend": "insightface"})
+    check("face model chosen: InsightFace (no faces yet, nothing removed)", sw["backend"] == "insightface" and sw["faces"] == 0, str(sw))
+    st = req("GET", "/api/faces/status")
     check("nothing ran by itself: no faces before the button", st["faces"] == 0 and st["persons"] == 0, str(st))
     check("estimate: images of the selection to process", st["to_process"] > 100 and st["seconds"] > 0, str(st))
     if not st["models"]:

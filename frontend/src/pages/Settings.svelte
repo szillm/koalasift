@@ -50,6 +50,21 @@
     } catch (e) { toast(e.message, { kind: 'error' }) }
     loadModels()
   }
+  let faceStatus = $state(null)
+  $effect(() => { app.dataVersion; api.get('/api/faces/status').then((r) => (faceStatus = r)) })
+  async function setBackend(b) {
+    if (!faceStatus || b === faceStatus.backend) return
+    if (faceStatus.faces) {
+      const ok = await confirmDialog(t('settings.faces_switch_title'), t('settings.faces_switch_confirm', { n: faceStatus.faces }),
+        { okLabel: t('settings.faces_model') + ': ' + t('faces.backend.' + b) })
+      if (!ok) { faceStatus = { ...faceStatus }; return }
+    }
+    try {
+      await api.post('/api/faces/backend', { backend: b })
+      if (faceStatus.faces) toast(t('settings.faces_switched'), { kind: 'success' })
+      app.dataVersion++
+    } catch (e) { toast(e.message, { kind: 'error' }); faceStatus = { ...faceStatus } }
+  }
   let replPct = $state(90)
   $effect(() => { api.get('/api/prefs').then((r) => { p = r; replPct = Math.round((r.replace_min_similarity ?? 0.9) * 100) }) })
 
@@ -109,6 +124,22 @@
         <input type="number" min="2" max="50" step="1" value={p.events_min_items} data-testid="pref-events-min"
           onchange={(e) => save({ events_min_items: Number(e.currentTarget.value) })} /></label>
       <div class="small muted">{t('settings.events_hint')}</div>
+    </section>
+
+    <section class="card block" data-testid="settings-faces">
+      <h2>{t('settings.faces_title')}</h2>
+      <div class="small muted">{t('settings.faces_model')}</div>
+      {#if faceStatus}
+        {#key faceStatus}{#each ['opencv', 'insightface'] as b}
+          <label class="row backend">
+            <input type="radio" name="face-backend" value={b} checked={faceStatus.backend === b} disabled={busy}
+              onchange={() => setBackend(b)} data-testid={`face-backend-${b}`} />
+            <span><b>{t('faces.backend.' + b)}</b><br /><span class="small muted">{t('faces.backend_hint.' + b)}</span></span>
+          </label>
+        {/each}{/key}
+        {#if busy}<Why text={jobBusyReason(t)} />{/if}
+      {/if}
+      <div class="small muted">{t('settings.faces_hint')}</div>
     </section>
 
     <section class="card block" data-testid="settings-review">
@@ -176,6 +207,8 @@
 {#if resetOpen}<ResetReview onclose={() => (resetOpen = false)} />{/if}
 
 <style>
+  .backend { align-items: flex-start; gap: 10px; }
+  .backend input { margin-top: 3px; }
   .block { margin-bottom: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
   .field { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
   .field input { width: 120px; }

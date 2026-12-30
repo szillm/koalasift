@@ -16,10 +16,12 @@ the user starts the corresponding feature, into `/data/models`.
 | Feature | Model | Source | License |
 |---|---|---|---|
 | Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export | [Xenova/clip-vit-base-patch32](https://huggingface.co/Xenova/clip-vit-base-patch32) | MIT |
-| People | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | [InsightFace release v0.7](https://github.com/deepinsight/insightface/releases/tag/v0.7) | **Non-commercial research use only** (InsightFace model license); the InsightFace code is MIT |
+| People (default) | YuNet face detection (`face_detection_yunet_2023mar.onnx`) and SFace face recognition (`face_recognition_sface_2021dec.onnx`) | [OpenCV Zoo](https://github.com/opencv/opencv_zoo) (pinned commits, sha256 checked) | YuNet: MIT (Copyright (c) 2020 Shiqi Yu); SFace: Apache-2.0 |
+| People (alternative) | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | [InsightFace release v0.7](https://github.com/deepinsight/insightface/releases/tag/v0.7) | **Non-commercial research use only** (InsightFace model license); the InsightFace code is MIT |
 
 The InsightFace models may not be used commercially without a license from InsightFace.
-KoalaSift shows this notice before the first download. KoalaSift works fully without them.
+KoalaSift uses the OpenCV models by default and shows this notice before the first InsightFace
+download. KoalaSift works fully without them.
 
 ## Data (not included, optional download)
 

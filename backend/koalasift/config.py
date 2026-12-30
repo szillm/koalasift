@@ -179,6 +179,7 @@ DEFAULT_PREFS: dict = {
     "measured_rate": 0.0,  # images per second of the last scan (for estimates)
     "face_workers": 3,     # parallel processes for face recognition (about 0.5 GB RAM each)
     "face_rate": 0.0,      # images per second of the last face run (for estimates)
+    "face_backend": "",    # face model: "opencv" | "insightface"; "" = automatic (see faces.current_backend)
     "ai_workers": 2,       # parallel processes for the image classification
     "ai_rate": 0.0,        # images per second of the last classification (for estimates)
     "suggest_min_score": 0.6,   # suggestions below this score are not shown

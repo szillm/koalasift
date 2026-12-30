@@ -910,5 +910,18 @@
   "settings.events_gap": "Neues Ereignis nach (Stunden ohne Bild)",
   "settings.events_km": "… oder nach einem Ortssprung von (km)",
   "settings.events_min": "Mindestens Bilder pro Ereignis",
-  "settings.events_hint": "Gilt beim nächsten Bilden der Ereignisse. Deine Titel und Entscheidungen bleiben erhalten."
+  "settings.events_hint": "Gilt beim nächsten Bilden der Ereignisse. Deine Titel und Entscheidungen bleiben erhalten.",
+  "people.models_confirm_cv": "Etwa {mb} MB (OpenCV Zoo: YuNet-Gesichtserkennung und SFace-Wiedererkennung) werden einmalig aus dem Internet geladen und in data/models gespeichert:\n{url}\n\nDie Erkennung selbst läuft danach vollständig lokal.\n\nLizenz: MIT (YuNet) und Apache-2.0 (SFace) – frei nutzbar, auch kommerziell.",
+  "people.models_note_cv": "Etwa 39 MB, einmalig. Danach läuft alles lokal. Lizenz: MIT / Apache-2.0.",
+  "people.model_name": "Gesichtsmodell",
+  "faces.backend.opencv": "OpenCV (YuNet + SFace)",
+  "faces.backend.insightface": "InsightFace (buffalo_l)",
+  "faces.backend_hint.opencv": "Freie Lizenz (MIT / Apache-2.0), auch für kommerzielle Nutzung. Etwa 39 MB. Erkennt Personen gut; bei vielen ähnlich aussehenden Personen etwas unzuverlässiger als InsightFace.",
+  "faces.backend_hint.insightface": "Am genauesten. Etwa 280 MB. Lizenz: nur für nicht-kommerzielle Forschung – nicht kommerziell verwenden.",
+  "settings.faces_title": "Personen",
+  "settings.faces_model": "Gesichtsmodell",
+  "settings.faces_hint": "Beide Modelle laufen lokal auf der CPU. Geladen werden sie bei der ersten Nutzung auf der Seite Personen.",
+  "settings.faces_switch_title": "Gesichtsmodell wechseln?",
+  "settings.faces_switch_confirm": "Gesichter der beiden Modelle lassen sich nicht vergleichen. Beim Wechsel werden die {n} erkannten Gesichter entfernt; danach auf der Seite Personen erneut „Gesichter erkennen“ starten.\n\nNamen und Markierungen der Personen bleiben. Gesichter, die an derselben Stelle im Bild wiedergefunden werden, behalten ihre Person; alle anderen werden neu gruppiert und müssen eventuell neu benannt werden.",
+  "settings.faces_switched": "Gesichtsmodell gewechselt – auf der Seite Personen „Gesichter erkennen“ starten"
 }

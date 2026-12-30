@@ -269,11 +269,14 @@ Both AI features are optional and run locally on the CPU. The models are **not**
 | Feature | Model | Size | License |
 |---|---|---|---|
 | Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova (`data/models/clip`) | ~150 MB | MIT |
-| People | InsightFace *buffalo_l*: `det_10g.onnx`, `w600k_r50.onnx` (`data/models/buffalo_l`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** |
+| People (default) | OpenCV Zoo YuNet + SFace: `face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx` (`data/models/opencv_face`) | ~39 MB | MIT / Apache-2.0 |
+| People (alternative) | InsightFace *buffalo_l*: `det_10g.onnx`, `w600k_r50.onnx` (`data/models/buffalo_l`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** |
 
-The InsightFace code is MIT licensed, but its pre-trained models are not. For a private photo collection that fits; for commercial use do not download the face model, or obtain a license from InsightFace. All other features work without it.
+The face model is chosen under **Settings → People**. New installations use OpenCV YuNet + SFace (free licence); installations that already use InsightFace keep it. Faces of the two models cannot be compared: switching removes the detected faces, and the next **Detect faces** run finds them again with the new model. Names and marks stay; faces found again at the same place keep their person, the rest is grouped again. Videos are searched on the poster frame (and two more frames if it shows no face).
 
-Download sources can be changed with `KS_CLIP_MODEL_URL` and `KS_FACE_MODEL_URL` (e.g. for a local mirror).
+The InsightFace code is MIT licensed, but its pre-trained models are not. For a private photo collection that fits; for commercial use keep the OpenCV model, or obtain a license from InsightFace. All other features work without a face model.
+
+Download sources can be changed with `KS_CLIP_MODEL_URL`, `KS_FACE_MODEL_URL`, `KS_FACE_CV_DET_URL` and `KS_FACE_CV_REC_URL` (e.g. for a local mirror).
 
 ## Network, reverse proxy and security
 
@@ -357,7 +360,8 @@ Set them with `-e` (`docker run`) or in `.env` (Compose). Settings such as dry r
 | Variable | Meaning |
 |---|---|
 | `KS_CLIP_MODEL_URL` | Other download address for the CLIP model |
-| `KS_FACE_MODEL_URL` | Other download address for the face model (`buffalo_l.zip`) |
+| `KS_FACE_MODEL_URL` | Other download address for the InsightFace face model (`buffalo_l.zip`) |
+| `KS_FACE_CV_DET_URL`, `KS_FACE_CV_REC_URL` | Other download addresses for the OpenCV face models (YuNet, SFace; the sha256 must match) |
 | `KS_GEONAMES_URL` | Other download address for the GeoNames city list (`cities15000.zip`) |
 
 ## Update
@@ -372,7 +376,7 @@ docker run -d --name koalasift ...    # same command as before
 docker compose pull && docker compose up -d
 ```
 
-Your data folder stays; index and decisions are kept. New versions are listed in the [CHANGELOG](../CHANGELOG.md). With a fixed version (`KS_IMAGE_TAG=0.9.0`) change the tag to update.
+Your data folder stays; index and decisions are kept. New versions are listed in the [CHANGELOG](../CHANGELOG.md). With a fixed version (`KS_IMAGE_TAG=0.10.0`) change the tag to update.
 
 ## Backup
 

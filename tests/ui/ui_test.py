@@ -428,6 +428,11 @@ def reasons_ui(page):
           and (page.locator('[data-testid="kept-empty"]').count() + page.locator('[data-testid="kept-count"]').count()) == 1)
 
 
+def api_get(page, path):
+    r = page.request.get(URL + path, headers={"X-KoalaSift": "1"})
+    return r.json() if r.ok else {}
+
+
 def api_post(page, path, body):
     r = page.request.post(URL + path, data=body, headers={"X-KoalaSift": "1"})
     return r.json() if r.ok else None
@@ -908,6 +913,23 @@ def models_ui(page):
     check("settings: 'Modell löschen' buttons", page.locator('[data-testid="model-faces-delete"]').is_enabled()
           and page.locator('[data-testid="model-clip-delete"]').inner_text().strip() == "Modell löschen")
     shot(page, "13-settings-models")
+    # face model choice (e2e_faces chose InsightFace; switching is tested in tests/e2e_faces_cv.py)
+    sec = page.locator('[data-testid="settings-faces"]')
+    check("settings: section 'Personen' with both face models", sec.is_visible()
+          and page.locator('[data-testid="face-backend-opencv"]').count() == 1
+          and page.locator('[data-testid="face-backend-insightface"]').is_checked(), sec.inner_text()[:200] if sec.count() else "missing")
+    check("settings: licence of each face model explained", "MIT" in sec.inner_text() and "nicht-kommerziell" in sec.inner_text())
+    page.locator('[data-testid="face-backend-opencv"]').click()
+    page.wait_for_selector(".modal, [role=dialog]", timeout=5000)
+    dlg = page.locator(".modal, [role=dialog]").first.inner_text()
+    check("settings: switching the face model asks first and explains the consequences", "Namen" in dlg and "Gesichter" in dlg, dlg[:200])
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(600)
+    check("settings: cancel keeps InsightFace", page.locator('[data-testid="face-backend-insightface"]').is_checked()
+          and api_get(page, "/api/faces/status")["backend"] == "insightface")
+    page.goto(URL + "/#/people")
+    page.wait_for_selector('[data-testid="faces-backend"]')
+    check("people page names the face model", "InsightFace" in page.locator('[data-testid="faces-backend"]').inner_text())
 
 
 

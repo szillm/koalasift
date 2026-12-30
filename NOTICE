@@ -15,7 +15,7 @@ Trademarks: the names "Koala" and "KoalaSift" and the Koala logo are trademarks 
 and are not licensed under the AGPL. See TRADEMARKS.md.
 
 Third-party components keep their own licenses. See THIRD_PARTY_NOTICES.md.
-The optional AI models (InsightFace "buffalo_l", CLIP ViT-B/32) are not part of KoalaSift and
+The optional AI models (OpenCV YuNet + SFace, InsightFace "buffalo_l", CLIP ViT-B/32) are not part of KoalaSift and
 are downloaded only when the user starts the corresponding feature.
 
 Contributions are accepted under the Contributor License Agreement in CLA.md.

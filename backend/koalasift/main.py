@@ -227,7 +227,7 @@ def prefs_get():
 def prefs_put(body: dict = Body(...)):
     clean: dict[str, Any] = {}
     for k, v in body.items():
-        if k not in DEFAULT_PREFS or k == "measured_rate":
+        if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend"):   # face model: /api/faces/backend
             continue
         d = DEFAULT_PREFS[k]
         try:
@@ -1532,15 +1532,19 @@ MARKS = ("keep", "unimportant", "neutral")
 def faces_status():
     con = get_con()
     prefs = get_prefs(con)
-    todo = faces.todo(con)
+    backend = faces.current_backend(con)
+    todo = faces.todo(con, backend)
     scope_shas = {f["sha256"] for f in get_catalog().files.values()}
-    done = con.execute("SELECT sha FROM face_scan WHERE ver=?", (faces.FACE_VER,)).fetchall()
+    done = con.execute("SELECT sha FROM face_scan WHERE ver=? AND IFNULL(backend, 'insightface')=?",
+                       (faces.FACE_VER, backend)).fetchall()
     rate = prefs.get("face_rate") or 0
     assumed = rate <= 0
     if assumed:
         rate = 1.0 * max(1, prefs["face_workers"])
     return {
-        "models": faces.models_present(), "model_url": faces.MODEL_URL, "model_mb": 280,
+        "backend": backend, "backends": {b: faces.models_present(b) for b in faces.BACKENDS},
+        "models": faces.models_present(backend), "model_url": "\n".join(faces.model_urls(backend)),
+        "model_mb": faces.MODEL_MB[backend],
         "images_in_scope": len(scope_shas),
         "done": sum(1 for r in done if r[0] in scope_shas),
         "to_process": len(todo), "seconds": int(len(todo) / rate), "rate": rate, "rate_assumed": assumed,
@@ -1556,6 +1560,22 @@ def faces_models():
     if faces.models_present():
         return {"ok": True, "present": True}
     return _create_job("models")
+
+
+@app.post("/api/faces/backend")
+def faces_backend(body: dict = Body(...)):
+    """Choose the face model. Switching removes the faces of the old model; persons keep their
+    names and marks and get their faces back by position on the next face run."""
+    new = body.get("backend")
+    if new not in faces.BACKENDS:
+        raise HTTPException(400, tr("main.invalid_value", key="backend"))
+    con = get_con()
+    job = _active_job(con)
+    if job and job["kind"] in ("faces", "models"):
+        raise HTTPException(409, tr("main.model_in_use"))
+    with tx(con):
+        res = faces.switch_backend(con, new)
+    return res | {"models": faces.models_present(new)}
 
 
 @app.post("/api/faces/start")
