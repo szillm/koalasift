@@ -1,0 +1,34 @@
+# configuration with local paths and settings (only .env.example belongs in the repo)
+.env
+.env.*
+!.env.example
+# runtime data: index, thumbnails, previews, models, logs, test library
+data/*
+!data/.gitkeep
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+# keys never belong here
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*_deploy
+*_deploy.pub
+# build output and caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.cache/
+node_modules/
+frontend/dist/
+models/
+*.onnx
+.venv/
+.DS_Store
+Thumbs.db

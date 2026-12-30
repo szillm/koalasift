@@ -1,0 +1,1498 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+"""FastAPI application: JSON API, image delivery, static frontend."""
+from __future__ import annotations
+
+import csv
+import datetime as dt
+import io
+import json
+import logging
+import os
+import posixpath
+import threading
+import time
+from collections import defaultdict
+from pathlib import Path
+from typing import Any
+
+from fastapi import Body, FastAPI, HTTPException, Request, Response
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import access, actions, auth, i18n, bins, broken, classify, dupes, faces, imaging, models, cleanup_view, occ, review_state, sources, suggest
+import functools
+from .catalog import get_catalog, public
+from .config import DEFAULT_PREFS, settings
+from .db import get_con, get_prefs, init_db, set_prefs, tx
+from .i18n import M, render, tr
+from .paths import PathError, abs_path, norm_rel
+from .scope import import_preselection, recompute_scope, set_mode_subtree, set_rule
+from .version import VERSION
+
+log = logging.getLogger("koalasift")
+FRONTEND = Path(os.environ.get("KS_FRONTEND_DIR", "/app/frontend"))
+COOKIE = "ks_session"
+
+app = FastAPI(title="KoalaSift", version=VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@app.on_event("startup")
+def _startup() -> None:
+    os.umask(0)  # data/ must stay deletable by the host user; library modes are set explicitly
+    init_db()
+    import_preselection()
+    recompute_scope()
+    auth.signer()  # creates data/state/secret.key on first start
+    if auth.setup_needed():
+        log.warning("no user yet - the setup page is open until a user is created")
+
+
+# ---------------------------------------------------------------- auth
+PUBLIC_PATHS = {"/api/login", "/api/health", "/api/setup"}
+
+
+def _client_ip(request: Request) -> str:
+    # with KS_TRUSTED_PROXIES set, uvicorn already replaced this by the X-Forwarded-For client
+    return request.client.host if request.client else "?"
+
+
+def _set_session(request: Request, response: Response, data: dict) -> None:
+    # request.url.scheme honours X-Forwarded-Proto from trusted proxies only
+    response.set_cookie(COOKIE, auth.make_token(data), httponly=True, samesite="strict",
+                        secure=request.url.scheme == "https",
+                        max_age=settings.session_hours * 3600, path="/")
+
+
+def filtered(*keys: str):
+    """Endpoint decorator: with ?src=<prefix> only entries of that source are returned
+    (keys = the lists in the result; 'total' follows the first one)."""
+    def deco(fn):
+        @functools.wraps(fn)
+        def wrapper(*a, **kw):
+            res = fn(*a, **kw)
+            if sources.SRC.get() is None or not isinstance(res, dict):
+                return res
+            for k in keys:
+                if isinstance(res.get(k), list):
+                    res[k] = [x for x in res[k] if sources.in_filter(x.get("path", ""))]
+            if "total" in res and isinstance(res.get(keys[0]), list):
+                res["total"] = len(res[keys[0]])
+            return res
+        return wrapper
+    return deco
+
+
+# image requests (many per page) do not need the saved language
+_NO_PREFS_PATHS = ("/assets/", "/api/thumb/", "/api/preview/", "/api/original/", "/api/face/",
+                   "/api/cleanup/img")
+
+
+def _saved_language() -> str:
+    """The language chosen in the settings ("" = automatic)."""
+    try:
+        return str(get_prefs().get("language") or "")
+    except Exception:       # before setup / first start the database may be empty
+        return ""
+
+
+@app.middleware("http")
+async def auth_mw(request: Request, call_next):
+    path = request.url.path
+    src = request.query_params.get("src")
+    sources.SRC.set(src if src is not None and src != "*" else None)
+    i18n.LANG.set(i18n.pick(request.headers.get("accept-language"),
+                            None if path.startswith(_NO_PREFS_PATHS) else _saved_language()))
+    if path.startswith("/api/"):
+        # custom header on every state-changing call (incl. login/setup): forces a CORS preflight
+        if request.method not in ("GET", "HEAD") and request.headers.get("x-koalasift") != "1":
+            return JSONResponse({"detail": "missing header"}, status_code=403)
+        if path not in PUBLIC_PATHS and not auth.session_user(request.cookies.get(COOKIE)):
+            return JSONResponse({"detail": "login required",
+                                 "setup": auth.setup_needed()}, status_code=401)
+    resp = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "no-referrer")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    if path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
+    return resp
+
+
+@app.get("/api/setup")
+def setup_status():
+    return {"needed": auth.setup_needed(), "min_password": auth.MIN_PASSWORD}
+
+
+@app.post("/api/setup")
+def setup(request: Request, response: Response, body: dict = Body(...)):
+    """First-run setup; only available while no user exists."""
+    if not auth.setup_needed():
+        raise HTTPException(404, tr("main.setup_already_done"))
+    try:
+        data = auth.create_user(str(body.get("username", "")), str(body.get("password", "")),
+                                str(body.get("password2", "")))
+    except FileExistsError:
+        raise HTTPException(404, tr("main.setup_already_done"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    log.info("setup: user %r created from %s", data["username"], _client_ip(request))
+    _set_session(request, response, data)
+    return {"ok": True, "user": data["username"]}
+
+
+@app.post("/api/login")
+def login(request: Request, response: Response, body: dict = Body(...)):
+    ip = _client_ip(request)
+    wait = auth.throttle.blocked(ip)
+    if wait:
+        raise HTTPException(429, tr("main.too_many_attempts", n=max(1, round(wait / 60))))
+    if auth.setup_needed():
+        raise HTTPException(409, tr("main.no_user_yet"))
+    if not auth.verify(str(body.get("username", "")), str(body.get("password", ""))):
+        auth.throttle.fail(ip)
+        log.warning("login failed from %s", ip)
+        time.sleep(1)
+        raise HTTPException(401, tr("main.wrong_credentials"))
+    auth.throttle.ok(ip)
+    _set_session(request, response, auth.load())
+    return {"ok": True}
+
+
+@app.post("/api/account/password")
+def change_password(request: Request, response: Response, body: dict = Body(...)):
+    ip = _client_ip(request)
+    wait = auth.throttle.blocked(ip)
+    if wait:
+        raise HTTPException(429, tr("main.too_many_attempts", n=max(1, round(wait / 60))))
+    data = auth.load()
+    if not auth.verify(data["username"], str(body.get("current", ""))):
+        auth.throttle.fail(ip)
+        time.sleep(1)
+        raise HTTPException(400, tr("main.wrong_current_password"))
+    err = auth.check_new_password(str(body.get("password", "")), str(body.get("password2", "")))
+    if err:
+        raise HTTPException(400, err)
+    data = auth.set_password(str(body["password"]))
+    _set_session(request, response, data)  # this browser stays logged in, all others are logged out
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(COOKIE, path="/")
+    return {"ok": True}
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "version": VERSION, "default_language": i18n.default_language(),
+            "source_url": settings.source_url, "license": "AGPL-3.0-or-later"}
+
+
+def _cleanup_dirname() -> str:
+    """Name of the cleanup folder shown in texts: the one all sources use, else the default."""
+    from .paths import cleanup_name
+    names = {cleanup_name(lib) for lib in settings.libraries}
+    return names.pop() if len(names) == 1 else settings.cleanup_dirname
+
+
+@app.get("/api/me")
+def me():
+    prefs = get_prefs()
+    return {
+        "user": (auth.load() or {}).get("username"), "version": VERSION, "layout": settings.layout,
+        "nextcloud": settings.nextcloud,
+        "libraries": [{"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind,
+                       "online": sources.online(lib), "writable": lib.writable} for lib in settings.libraries],
+        "dry_run": prefs["dry_run"], "first_write_ack": prefs["first_write_ack"],
+        "show_soon": prefs["show_soon"],
+        "cleanup_dirname": _cleanup_dirname(),
+        "wizard_done": prefs.get("wizard_done", False),
+        # suggestion for the first source: the picture folder mounted at KS_LIBRARY_ROOT (/photos)
+        "suggested_source": str(settings.library_root) if settings.library_root.is_dir()
+        and str(settings.library_root) in sources.allowed_roots() else None,
+        "host_library_path": settings.host_library_path,
+        "language": prefs.get("language") or "", "lang": i18n.current(),
+    }
+
+
+# ---------------------------------------------------------------- prefs
+@app.get("/api/prefs")
+def prefs_get():
+    return get_prefs()
+
+
+@app.put("/api/prefs")
+def prefs_put(body: dict = Body(...)):
+    clean: dict[str, Any] = {}
+    for k, v in body.items():
+        if k not in DEFAULT_PREFS or k == "measured_rate":
+            continue
+        d = DEFAULT_PREFS[k]
+        try:
+            clean[k] = bool(v) if isinstance(d, bool) else type(d)(v)
+        except (TypeError, ValueError):
+            raise HTTPException(400, tr("main.invalid_value", key=k))
+    if "language" in clean and clean["language"] not in ("", *i18n.LANGS):
+        raise HTTPException(400, tr("main.invalid_language"))
+    if "workers" in clean:
+        clean["workers"] = max(1, min(32, clean["workers"]))
+    if "nice" in clean:
+        clean["nice"] = max(0, min(19, clean["nice"]))
+    if "similar_threshold" in clean:
+        clean["similar_threshold"] = max(0, min(12, clean["similar_threshold"]))
+    if "replace_min_similarity" in clean:
+        clean["replace_min_similarity"] = max(0.5, min(1.0, clean["replace_min_similarity"]))
+    return set_prefs(clean)
+
+
+# ---------------------------------------------------------------- tree
+def _scanned_counts(con) -> dict[str, list[int]]:
+    agg: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    for r in con.execute("SELECT folder, COUNT(*), SUM(integrity!='ok' AND IFNULL(severity, CASE WHEN integrity='gray_area' THEN 'suspect' ELSE 'certain' END)='certain') FROM files "
+                         "WHERE status='present' AND scanned_at IS NOT NULL GROUP BY folder"):
+        p = r[0]
+        while True:
+            agg[p][0] += r[1]
+            agg[p][1] += r[2] or 0
+            if not p or "/" not in p:
+                break
+            p = posixpath.dirname(p)
+    return agg
+
+
+@app.get("/api/access")
+def access_issues():
+    """Folders and files with missing rights found by the last listing / scan."""
+    return access.items()
+
+
+@app.get("/api/tree")
+def tree(path: str | None = None):
+    con = get_con()
+    listed = con.execute("SELECT MAX(listed_at) FROM folder_stats").fetchone()[0]
+    rules = {r["path"]: dict(r) for r in con.execute("SELECT * FROM st.folders")}
+    scope = {r["folder"]: (r["included"], r["role"]) for r in con.execute("SELECT * FROM scope")}
+    included_paths = [f for f, (inc, _) in scope.items() if inc]
+    if path is None:
+        rows = [con.execute("SELECT * FROM folder_stats WHERE path=?", (lib.prefix,)).fetchone()
+                for lib in settings.libraries]
+        rows = [r for r in rows if r]
+    else:
+        rows = con.execute("SELECT * FROM folder_stats WHERE parent=? ORDER BY name COLLATE NOCASE",
+                           (norm_rel(path),)).fetchall()
+    sc = _scanned_counts(con)
+    out = []
+    for r in rows:
+        p = r["path"]
+        inc, role = scope.get(p, (0, "original"))
+        pre = p + "/" if p else ""
+        partial = any(i.startswith(pre) for i in included_paths) if not inc else \
+            any(not scope.get(f, (1,))[0] for f in scope if f.startswith(pre))
+        rule = rules.get(p, {})
+        lib = sources.library_of(p)
+        out.append({
+            "source": lib.name if lib else None, "source_root": bool(lib and p == lib.prefix),
+            "online": sources.online(lib) if lib else False,
+            "path": p, "name": r["name"], "n_direct": r["n_direct"], "bytes_direct": r["bytes_direct"],
+            "n_total": r["n_total"], "bytes_total": r["bytes_total"], "n_subdirs": r["n_subdirs"],
+            "included": bool(inc), "partial": bool(partial), "role": role,
+            "rule_mode": rule.get("mode"), "rule_role": rule.get("role"),
+            "scanned": sc.get(p, [0, 0])[0], "broken": sc.get(p, [0, 0])[1],
+        })
+    return {"listed_at": listed, "items": out}
+
+
+@app.post("/api/folders/rule")
+def folder_rule(body: dict = Body(...)):
+    path = body.get("path", "")
+    if "mode" in body:
+        mode = body["mode"]
+        if mode not in ("include", "exclude", None):
+            raise HTTPException(400, "mode")
+        if body.get("subtree"):
+            set_mode_subtree(path, mode)
+        else:
+            set_rule(path, mode=mode)
+    if "role" in body:
+        role = body["role"]
+        if role not in ("original", "backup", None):
+            raise HTTPException(400, "role")
+        set_rule(path, role=role)
+    return {"ok": True}
+
+
+@app.post("/api/folders/toggle")
+def folder_toggle(body: dict = Body(...)):
+    """Toggle inclusion with as few explicit rules as possible."""
+    from .scope import effective, load_rules
+    path = norm_rel(body.get("path", ""))
+    con = get_con()
+    modes, roles = load_rules(con)
+    inc, _ = effective(path, modes, roles)
+    own = modes.get(path)
+    if inc:
+        if own == "include":
+            set_rule(path, mode=None)
+            modes, roles = load_rules(con)
+            if effective(path, modes, roles)[0]:
+                set_rule(path, mode="exclude")
+        else:
+            set_rule(path, mode="exclude")
+    else:
+        if own == "exclude":
+            set_rule(path, mode=None)
+            modes, roles = load_rules(con)
+            if not effective(path, modes, roles)[0]:
+                set_rule(path, mode="include")
+        else:
+            set_rule(path, mode="include")
+    return {"ok": True}
+
+
+@app.post("/api/folders/select_all")
+def select_all(body: dict = Body(...)):
+    mode = "include" if body.get("all") else None
+    con = get_con()
+    with tx(con):
+        con.execute("UPDATE st.folders SET mode=NULL")
+        con.execute("DELETE FROM st.folders WHERE mode IS NULL AND role IS NULL")
+    for lib in settings.libraries:
+        set_rule(lib.prefix, mode=mode)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- jobs
+def _active_job(con):
+    return con.execute("SELECT * FROM jobs WHERE status IN ('queued','running','paused') "
+                       "ORDER BY id DESC LIMIT 1").fetchone()
+
+
+@app.get("/api/jobs/current")
+def job_current():
+    con = get_con()
+    r = _active_job(con) or con.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
+    if not r:
+        return {"job": None}
+    d = dict(r)
+    d["phase"], d["message"] = render(d["phase"]), render(d["message"])   # worker texts may be M() markers
+    if d["status"] in ("running", "paused") and d["rate"] and d["total"]:
+        d["eta_seconds"] = int(max(0, d["total"] - d["done"]) / max(d["rate"], 0.01))
+    return {"job": d}
+
+
+def _create_job(kind: str, params: dict | None = None) -> dict:
+    con = get_con()
+    with tx(con):
+        if _active_job(con):
+            raise HTTPException(409, tr("main.job_running"))
+        now = time.time()
+        cur = con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) "
+                          "VALUES(?, 'queued', ?, ?, ?)", (kind, json.dumps(params or {}), now, now))
+    return {"id": cur.lastrowid}
+
+
+@app.post("/api/jobs/list")
+def job_list():
+    return _create_job("list")
+
+
+@app.post("/api/jobs/thumbs")
+def job_thumbs():
+    """'Rebuild all thumbnails' for the folder selection (runs in the worker)."""
+    return _create_job("thumbs")
+
+
+@app.get("/api/scan/estimate")
+def scan_estimate():
+    con = get_con()
+    r = con.execute(
+        "SELECT COALESCE(SUM(fs.n_direct),0) n, COALESCE(SUM(fs.bytes_direct),0) b FROM folder_stats fs "
+        "JOIN scope s ON s.folder=fs.path AND s.included=1").fetchone()
+    done = con.execute(
+        "SELECT COUNT(*) n, COALESCE(SUM(f.size),0) b FROM files f JOIN scope s ON s.folder=f.folder "
+        "AND s.included=1 WHERE f.status='present' AND f.scanned_at IS NOT NULL").fetchone()
+    prefs = get_prefs(con)
+    from .integrity import ANALYSIS_VER
+    recheck = con.execute(
+        "SELECT COUNT(*) FROM files f JOIN scope s ON s.folder=f.folder AND s.included=1 "
+        "WHERE f.status='present' AND f.scanned_at IS NOT NULL AND IFNULL(f.analysis_ver,0) < ?",
+        (ANALYSIS_VER,)).fetchone()[0]
+    todo = max(0, r["n"] - done["n"])
+    rate = prefs.get("measured_rate") or 0
+    assumed = rate <= 0
+    if assumed:
+        rate = 2.5 * max(1, prefs["workers"])
+    folders = con.execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]
+    return {"images_in_scope": r["n"], "bytes_in_scope": r["b"], "already_indexed": done["n"],
+            "to_scan": todo, "bytes_to_scan": max(0, r["b"] - done["b"]),
+            "to_recheck": recheck,
+            "seconds": int(todo / rate + recheck / (rate * 2)) if (todo or recheck) else 0, "rate": rate, "rate_assumed": assumed,
+            "folders": folders, "workers": prefs["workers"]}
+
+
+@app.post("/api/scan/start")
+def scan_start():
+    con = get_con()
+    if not con.execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
+        raise HTTPException(400, tr("main.no_folder_selected"))
+    return _create_job("scan")
+
+
+@app.post("/api/jobs/control")
+def job_control(body: dict = Body(...)):
+    action = body.get("action")
+    if action not in ("pause", "resume", "cancel"):
+        raise HTTPException(400, "action")
+    con = get_con()
+    r = _active_job(con)
+    if not r:
+        raise HTTPException(404, tr("main.no_running_job"))
+    with tx(con):
+        if r["status"] == "queued" and action == "cancel":
+            con.execute("UPDATE jobs SET status='cancelled', finished_at=? WHERE id=?",
+                        (time.time(), r["id"]))
+        else:
+            con.execute("UPDATE jobs SET control=? WHERE id=?", (action, r["id"]))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- stats
+@app.get("/api/stats")
+def stats():
+    con = get_con()
+    cat = get_catalog()
+    prefs = get_prefs(con)
+    groups = dupes.compute_groups(prefs["similar_threshold"], "all")
+    exact = [g for g in groups if g["kind"] == "exact"]
+    br = broken.list_broken("all")
+    moved = con.execute(
+        "SELECT COUNT(*), COALESCE(SUM(json_extract(extra,'$.size')),0) FROM st.actions "
+        "WHERE kind='move' AND status IN ('done','purged')").fetchone()
+    replaced = con.execute("SELECT COUNT(*) FROM st.actions WHERE kind='replace' "
+                           "AND status IN ('done','purged')").fetchone()[0]
+    total_idx = con.execute("SELECT COUNT(*) FROM files WHERE status='present' "
+                            "AND scanned_at IS NOT NULL").fetchone()[0]
+    return {
+        "images": len(cat.files),
+        "bytes": sum(f["size"] for f in cat.files.values()),
+        "indexed_total": total_idx,
+        "broken": br["counts"],
+        "broken_count_suspect": prefs["broken_count_suspect"],
+        "groups": len(groups), "groups_exact": len(exact), "groups_similar": len(groups) - len(exact),
+        "savings": sum(g["savings"] for g in groups),
+        "savings_exact": sum(g["savings"] for g in exact),
+        "removed": moved[0], "removed_bytes": moved[1], "replaced": replaced,
+        "occ_pending": len(occ.pending()["paths"]),
+        "dry_run": prefs["dry_run"],
+    }
+
+
+# ---------------------------------------------------------------- sources
+@app.get("/api/sources")
+def sources_list():
+    return {"items": [sources.public(lib) for lib in settings.libraries], "allowed_roots": sources.allowed_roots(),
+            "id_file": sources.ID_FILE}
+
+
+REASON_CODES = ("manual", "broken")
+
+
+def _reason(body: dict, default: str) -> str:
+    """Reason stored with an action: "@<code>" from the web interface becomes a text that is
+    translated when it is shown; any other text is kept as it is."""
+    r = body.get("reason") or ""
+    if r.startswith("@") and r[1:] in REASON_CODES:
+        return M(f"main.reason_code_{r[1:]}")
+    return r or default
+
+
+def _source_status(e: Exception) -> int:
+    """403 for paths outside the allowed areas (sources.SourceForbidden), else 400."""
+    return getattr(e, "status", 400)
+
+
+@app.get("/api/fs/browse")
+def fs_browse(path: str = ""):
+    try:
+        return sources.browse(path)
+    except sources.SourceError as e:
+        raise HTTPException(_source_status(e), str(e))
+
+
+@app.post("/api/sources")
+def sources_create(body: dict = Body(...)):
+    try:
+        out = sources.create(body)
+    except sources.SourceError as e:
+        raise HTTPException(_source_status(e), str(e))
+    set_rule(out["prefix"], mode="include")        # selected, not scanned: the user starts "Scan folders"
+    recompute_scope()
+    return out
+
+
+@app.put("/api/sources/{sid}")
+def sources_update(sid: int, body: dict = Body(...)):
+    try:
+        return sources.update(sid, body)
+    except sources.SourceError as e:
+        raise HTTPException(_source_status(e), str(e))
+
+
+@app.delete("/api/sources/{sid}")
+def sources_remove(sid: int):
+    try:
+        out = sources.remove(sid)
+    except sources.SourceError as e:
+        raise HTTPException(400, str(e))
+    recompute_scope()
+    return out
+
+
+@app.get("/api/flow")
+def flow():
+    """Numbers for the workflow steps on the overview (within the folder selection):
+    reviewed images, basket, suggestions, persons and what waits in the cleanup folder."""
+    con = get_con()
+    cat = get_catalog()
+    flagged = {p for (p,) in con.execute("SELECT path FROM st.file_flags WHERE flag='reviewed'")}
+    binned = bins.paths(con)
+    reviewed = sum(1 for f in cat.files.values() if f["path"] in flagged or f["path"] in binned)
+    try:
+        sg = suggest.compute(None, None)
+        n_sugg = len(sg["items"]) + len(sg["whatsapp"])
+    except Exception:                      # no classification yet
+        n_sugg = None
+    persons = sum(1 for p in _person_rows(con).values() if p["images"])
+    try:
+        cleanup = cleanup_view.listing()["total"]
+    except Exception:
+        cleanup = {"files": None, "bytes": None}
+    return {"images": len(cat.files), "reviewed": reviewed, "bins": bins.counts(con),
+            "suggestions": n_sugg, "persons": persons, "cleanup": cleanup}
+
+
+# ---------------------------------------------------------------- files
+@app.get("/api/files")
+def files(folder: str = "", recursive: bool = False, offset: int = 0, limit: int = 20000,
+          sort: str = "date", q: str = "", person: int | None = None):
+    cat = get_catalog()
+    if person:
+        shas = faces.person_shas(get_con(), person)
+        items = [f for f in cat.files.values() if f["sha256"] in shas
+                 and (not folder or f["folder"] == norm_rel(folder) or f["folder"].startswith(norm_rel(folder) + "/"))]
+    elif q.strip():
+        needle = q.strip().lower()
+        items = [f for f in cat.files.values() if needle in f["path"].lower()]
+    else:
+        folder = norm_rel(folder)
+        items = [f for f in cat.files.values()
+                 if f["folder"] == folder or (recursive and (folder == "" or f["folder"].startswith(folder + "/")))]
+    if sort == "path":
+        items.sort(key=lambda f: f["path"])
+    else:
+        items.sort(key=lambda f: (f.get("taken_at") or "", f["path"]), reverse=True)
+    return {"total": len(items), "items": [public(f) for f in items[offset: offset + limit]]}
+
+
+@app.get("/api/file/{fid}")
+def file_detail(fid: int):
+    con = get_con()
+    r = con.execute("SELECT f.*, s.role, s.included FROM files f LEFT JOIN scope s "
+                    "ON s.folder=f.folder WHERE f.id=?", (fid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    d = public(dict(r))
+    d.update(included=bool(r["included"]), bpp=r["bpp"], orientation=r["orientation"],
+             error=render(r["error"]))
+    d["flags"] = [x[0] for x in con.execute("SELECT flag FROM st.file_flags WHERE path=?", (r["path"],))]
+    return d
+
+
+def _file_row(fid: int):
+    r = get_con().execute("SELECT * FROM files WHERE id=?", (fid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    return r
+
+
+@app.get("/api/thumb/{sha}.webp")
+def thumb(sha: str):
+    if not all(c in "0123456789abcdef" for c in sha) or len(sha) != 64:
+        raise HTTPException(400)
+    p = settings.thumbs_dir / imaging.thumb_relpath(sha)
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/webp",
+                        headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+
+_preview_lock = threading.Lock()
+
+
+def _prune_previews() -> None:
+    limit = get_prefs()["preview_cache_mb"] * 1024 * 1024
+    files = []
+    total = 0
+    for dp, _dn, fn in os.walk(settings.previews_dir):
+        for n in fn:
+            p = os.path.join(dp, n)
+            try:
+                st = os.stat(p)
+            except OSError:
+                continue
+            files.append((st.st_atime, st.st_size, p))
+            total += st.st_size
+    if total <= limit:
+        return
+    for _at, size, p in sorted(files):
+        try:
+            os.unlink(p)
+        except OSError:
+            pass
+        total -= size
+        if total <= limit * 0.9:
+            break
+
+
+_preview_counter = [0]
+
+
+@app.get("/api/preview/{fid}")
+def preview(fid: int, v: str = ""):
+    """Medium preview. The UI adds ?v=<content hash>: only such a URL may be cached for good,
+    so after replace / undo the new content gets a new URL."""
+    r = _file_row(fid)
+    if not r["sha256"]:
+        raise HTTPException(404)
+    p = settings.previews_dir / r["sha256"][:2] / f"{r['sha256']}.webp"
+    if not p.exists():
+        src = abs_path(r["path"])
+        if r["status"] != "present" or not src.exists():
+            raise HTTPException(404)
+        with _preview_lock:
+            if not p.exists():
+                try:
+                    imaging.render_preview(str(src), str(p))
+                except Exception:   # undecodable original: the UI shows its placeholder
+                    p.unlink(missing_ok=True)
+                    raise HTTPException(415, tr("main.not_displayable"))
+        _preview_counter[0] += 1
+        if _preview_counter[0] % 200 == 0:
+            threading.Thread(target=_prune_previews, daemon=True).start()
+    cache = ("private, max-age=31536000, immutable" if v and r["sha256"].startswith(v) and len(v) >= 12
+             else "private, no-cache")
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": cache})
+
+
+@app.get("/api/original/{fid}")
+def original(fid: int, v: str = ""):
+    r = _file_row(fid)
+    src = abs_path(r["path"])
+    if r["status"] != "present" or not src.is_file():
+        raise HTTPException(404)
+    if r["format"] in ("JPEG", "PNG", "WEBP", "GIF", "MPO"):
+        mt = {"JPEG": "image/jpeg", "MPO": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp",
+              "GIF": "image/gif"}[r["format"]]
+        cache = "private, max-age=3600" if v and (r["sha256"] or "").startswith(v) and len(v) >= 12 else "private, no-cache"
+        return FileResponse(src, media_type=mt, headers={"Cache-Control": cache})
+    return Response(imaging.render_full_jpeg(str(src)), media_type="image/jpeg")
+
+
+# ---------------------------------------------------------------- module A
+@app.get("/api/broken")
+@filtered("items")
+def broken_list(kind: str = "all", folder: str | None = None, person: int | None = None):
+    r = broken.list_broken(kind, folder)
+    if person:
+        shas = faces.person_shas(get_con(), person)
+        r["items"] = [i for i in r["items"] if i["sha256"] in shas]
+        r["person_filtered"] = True
+    return r
+
+
+@app.get("/api/broken/{fid}/candidates")
+def broken_candidates(fid: int):
+    cat = get_catalog()
+    if fid not in cat.files:
+        raise HTTPException(404)
+    return {"file": public(cat.files[fid]),
+            "candidates": broken.candidates(cat, fid, limit=8, include_rejected=True),
+            "min_similarity": get_prefs()["replace_min_similarity"]}
+
+
+def _write_guard(dry_run: bool) -> None:
+    if not dry_run and not get_prefs()["first_write_ack"]:
+        raise HTTPException(428, "first_write_ack")
+
+
+def _dry(body: dict) -> bool:
+    return bool(get_prefs()["dry_run"]) or bool(body.get("dry_run"))
+
+
+@app.post("/api/actions/replace")
+def act_replace(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    try:
+        return actions.replace_file(int(body["broken_id"]), int(body["candidate_id"]),
+                                    _reason(body, M("main.reason_replaced")), dry,
+                                    confirm_unsure=bool(body.get("confirm_unsure")))
+    except actions.NeedsConfirm as e:
+        raise HTTPException(409, str(e))
+    except (actions.ActionError, PathError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/actions/replace_bulk")
+def act_replace_bulk(body: dict = Body(...)):
+    """'Replace all preselected': only images whose best copy reaches the threshold
+    (tab "With replacement"). Unsure cases are skipped - they are always confirmed one by one."""
+    dry = _dry(body)
+    _write_guard(dry)
+    only = {int(i) for i in body.get("ids") or []}
+    allb = broken.list_broken("all", norm_rel(body["folder"]) if body.get("folder") else None)["items"]
+    todo, skipped = [], []
+    for it in allb:
+        if only and it["id"] not in only:
+            continue
+        if it["accepted"] or it["severity"] != "certain" or not it["best"]:
+            continue
+        (skipped if it["best"]["rejected"] else todo).append(it)
+    plans, done, errors, batches = [], [], [], []
+    for it in todo:
+        try:
+            r = actions.replace_file(it["id"], it["best"]["id"], M("main.reason_replaced_bulk"), dry)
+            (plans if dry else done).append(r["plan"])
+            if r.get("batch_id"):
+                batches.append(r["batch_id"])
+        except (actions.ActionError, PathError) as e:
+            errors.append({"id": it["id"], "path": it["path"], "error": str(e)})
+    return {"dry_run": dry, "plan": plans, "done": done, "errors": errors, "batches": batches,
+            "skipped_unsure": [{"id": i["id"], "path": i["path"], "similarity": i["best"]["similarity"]} for i in skipped]}
+
+
+@app.post("/api/actions/remove")
+def act_remove(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    ids = [int(i) for i in body.get("ids", [])]
+    if not ids:
+        raise HTTPException(400, tr("main.no_files_selected"))
+    source = body.get("source") if body.get("source") in actions.SOURCES else None
+    return actions.remove_files(ids, _reason(body, M("main.reason_removed")),
+                                body.get("label") or M("main.label_remove", n=len(ids)), dry, source=source)
+
+
+@app.post("/api/actions/flag")
+def act_flag(body: dict = Body(...)):
+    flag = body.get("flag")
+    if flag not in ("broken_ok", "reviewed", "keep"):
+        raise HTTPException(400, "flag")
+    n = actions.set_flag([int(i) for i in body.get("ids", [])], flag, bool(body.get("on", True)))
+    return {"ok": True, "count": n}
+
+
+@app.post("/api/actions/{aid}/undo")
+def act_undo(aid: int):
+    try:
+        return actions.undo_action(aid)
+    except (actions.ActionError, PathError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/batches/{bid}/undo")
+def batch_undo(bid: int):
+    return actions.undo_batch(bid)
+
+
+def _render_actions(rows: list[dict]) -> list[dict]:
+    """Stored reasons, errors and batch labels may be M() markers: show them in the reader's language."""
+    for d in rows:
+        for k in ("reason", "error", "batch_label"):
+            if k in d:
+                d[k] = render(d[k])
+    return rows
+
+
+@app.get("/api/actions")
+def act_list(limit: int = 200, offset: int = 0):
+    con = get_con()
+    total = con.execute("SELECT COUNT(*) FROM st.actions").fetchone()[0]
+    return {"total": total, "items": _render_actions(actions.actions_list(limit, offset))}
+
+
+@app.post("/api/notices")
+def notice_add(body: dict = Body(...)):
+    """Store a UI note for the log. A merged note ("5 images replaced") updates the last
+    entry of its group instead of adding a new one."""
+    kind = str(body.get("kind") or "info")[:16]
+    text = str(body.get("text") or "")[:500]
+    sub = str(body.get("sub") or "")[:500]
+    grp = str(body.get("group") or "")[:200]
+    if not text:
+        raise HTTPException(400, tr("main.no_text"))
+    con = get_con()
+    with tx(con):
+        last = con.execute("SELECT id, grp, ts FROM st.notices ORDER BY id DESC LIMIT 1").fetchone()
+        if body.get("merged") and last and last["grp"] == grp and time.time() - last["ts"] < 60:
+            con.execute("UPDATE st.notices SET text=?, sub=?, count=count+1, ts=? WHERE id=?",
+                        (text, sub, time.time(), last["id"]))
+        else:
+            con.execute("INSERT INTO st.notices(ts, kind, text, sub, grp) VALUES(?,?,?,?,?)",
+                        (time.time(), kind, text, sub, grp))
+        # keep the table small
+        con.execute("DELETE FROM st.notices WHERE id <= (SELECT MAX(id) FROM st.notices) - 5000")
+    return {"ok": True}
+
+
+@app.get("/api/notices")
+def notice_list(limit: int = 300):
+    con = get_con()
+    rows = con.execute("SELECT id, ts, kind, text, sub, count FROM st.notices ORDER BY id DESC LIMIT ?",
+                       (max(1, min(limit, 5000)),)).fetchall()
+    return {"items": [{**dict(r), "text": render(r["text"]), "sub": render(r["sub"])} for r in rows],
+            "total": con.execute("SELECT COUNT(*) FROM st.notices").fetchone()[0]}
+
+
+@app.get("/api/actions/export.{fmt}")
+def act_export(fmt: str):
+    rows = _render_actions(actions.actions_list(limit=10_000_000))
+    if fmt == "json":
+        return Response(json.dumps(rows, ensure_ascii=False, indent=1), media_type="application/json",
+                        headers={"Content-Disposition": "attachment; filename=koalasift-protokoll.json"})
+    if fmt != "csv":
+        raise HTTPException(404)
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["id", tr("main.csv_batch"), tr("main.csv_time"), tr("main.csv_kind"), tr("main.csv_source"),
+                tr("main.csv_target"), tr("main.csv_reason"), tr("main.csv_status"), tr("main.csv_error")])
+    for r in rows:
+        w.writerow([r["id"], r["batch_id"], time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(r["ts"])),
+                    r["kind"], r["src"], r["dst"], r["reason"], r["status"], r["error"] or ""])
+    return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": "attachment; filename=koalasift-protokoll.csv"})
+
+
+# ---------------------------------------------------------------- module B
+@app.get("/api/dupes")
+def dupes_list(mode: str = "all", threshold: int | None = None, folder: str | None = None,
+               min_size: int = 2, offset: int = 0, limit: int = 50, person: int | None = None):
+    t = get_prefs()["similar_threshold"] if threshold is None else max(0, min(12, threshold))
+    shas = faces.person_shas(get_con(), person) if person else None
+    return dupes.list_groups(t, mode, folder, min_size, offset, limit, shas=shas)
+
+
+@app.post("/api/dupes/apply")
+def dupes_apply(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    try:
+        ids = dupes.validate_removal(body.get("groups", []))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not ids:
+        raise HTTPException(400, tr("main.nothing_to_do"))
+    return actions.remove_files(ids, _reason(body, M("main.reason_duplicate")), body.get("label") or
+                                M("main.label_remove_duplicates", n=len(ids)), dry, source="dupes")
+
+
+@app.post("/api/dupes/rule/preview")
+def dupes_rule_preview(body: dict = Body(...)):
+    t = int(body.get("threshold", get_prefs()["similar_threshold"]))
+    return dupes.rule_preview(t, body.get("mode", "all"), norm_rel(body.get("keep_folder", "")),
+                              norm_rel(body.get("remove_folder", "")))
+
+
+@app.post("/api/dupes/rule/apply")
+def dupes_rule_apply(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    t = int(body.get("threshold", get_prefs()["similar_threshold"]))
+    keep, rm = norm_rel(body.get("keep_folder", "")), norm_rel(body.get("remove_folder", ""))
+    pv = dupes.rule_preview(t, body.get("mode", "all"), keep, rm)
+    ids = [f["id"] for f in pv["remove"]]
+    if not ids:
+        raise HTTPException(400, tr("main.rule_no_files"))
+    return actions.remove_files(ids, M("main.reason_bulk_rule", keep=keep, remove=rm),
+                                M("main.label_bulk_rule", n=len(ids)), dry, source="dupes")
+
+
+# ---------------------------------------------------------------- cleanup / occ
+@app.get("/api/cleanup")
+def cleanup_list():
+    return {"items": actions.list_cleanup()}
+
+
+@app.get("/api/cleanup/items")
+@filtered("items")
+def cleanup_items(folder: str = "", source: str = "", since: str = "", until: str = ""):
+    """Everything in the cleanup folder with origin, reason, time and size, grouped by day and kind."""
+    try:
+        return cleanup_view.listing(folder, source, since, until)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/cleanup/img")
+def cleanup_img(path: str, s: str = "s"):
+    try:
+        p = cleanup_view.image(path, s)
+    except PathError as e:
+        raise HTTPException(404, str(e))
+    except Exception:   # broken original that cannot be decoded: the UI shows a placeholder
+        raise HTTPException(415, tr("main.not_displayable"))
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.post("/api/cleanup/restore")
+def cleanup_restore(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    paths = body.get("paths") or []
+    if not paths:
+        raise HTTPException(400, tr("main.no_files_selected"))
+    return cleanup_view.restore(paths, bool(body.get("replaced_ok")), dry)
+
+
+@app.post("/api/cleanup/dry/clear")
+def cleanup_dry_clear():
+    return {"ok": True, "cleared": cleanup_view.clear_dry()}
+
+
+@app.post("/api/cleanup/purge")
+def cleanup_purge(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    try:
+        return actions.purge(body.get("paths", []), body.get("confirm", ""), dry)
+    except (actions.ActionError, PathError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/occ")
+def occ_get():
+    return occ.pending()
+
+
+@app.post("/api/occ/clear")
+def occ_clear():
+    occ.clear()
+    return {"ok": True}
+
+
+@app.post("/api/occ/run")
+def occ_run():
+    try:
+        return {"results": occ.run_via_ssh()}
+    except RuntimeError as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- frontend
+if (FRONTEND / "assets").is_dir():
+    app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+
+def _folders_selected(con) -> int:
+    return con.execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]
+
+
+# ---------------------------------------------------------------- "keep"
+@app.get("/api/kept")
+@filtered("items")
+def kept_list():
+    """All images marked "keep" (in the current folder selection), newest mark first."""
+    con = get_con()
+    by_path = {f["path"]: f for f in get_catalog().files.values()}
+    items, hidden = [], 0
+    for path, at in con.execute("SELECT path, at FROM st.file_flags WHERE flag='keep' ORDER BY at DESC"):
+        f = by_path.get(path)
+        if f is None:
+            hidden += 1
+            continue
+        items.append({**public(f), "kept_at": at})
+    return {"items": items, "total": len(items), "hidden": hidden,
+            "in_basket_keep": bins.counts(con)["keep"]}
+
+
+@app.post("/api/kept/remove")
+def kept_remove(body: dict = Body(...)):
+    """Lift the mark: the images may be suggested and removed again. Whether they count as
+    reviewed is a separate mark (see "Reviewed") and stays as it is."""
+    ids = [int(i) for i in body.get("ids", [])]
+    if not ids:
+        raise HTTPException(400, tr("main.no_images_selected"))
+    n = actions.set_flag(ids, "keep", False)
+    return {"ok": True, "count": n}
+
+
+# ---------------------------------------------------------------- "reviewed" and review reset
+@app.get("/api/reviewed")
+@filtered("items")
+def reviewed_list(folder: str = "", person: int | None = None, cat: str = "", sub: str = "",
+                  since: str = "", until: str = ""):
+    try:
+        return review_state.listing(folder, person, cat, sub, since, until)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+def _reset_args(body: dict) -> tuple[dict, bool]:
+    scope = body.get("scope") or {}
+    if not isinstance(scope, dict):
+        raise HTTPException(400, tr("main.invalid_scope"))
+    return scope, bool(body.get("include_keep", False))
+
+
+@app.post("/api/reviewed/preview")
+def reviewed_preview(body: dict = Body(...)):
+    """How many marks a reset would remove (nothing is changed)."""
+    scope, keep = _reset_args(body)
+    try:
+        return review_state.preview(scope, keep)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/reviewed/reset")
+def reviewed_reset(body: dict = Body(...)):
+    """Back into review mode: remove 'reviewed' (and with include_keep also 'keep')
+    for a scope. Files, cleanup folder and basket stay untouched; undo via the log."""
+    scope, keep = _reset_args(body)
+    try:
+        return review_state.reset(scope, keep)
+    except (ValueError, KeyError) as e:
+        raise HTTPException(400, str(e))
+
+
+# ---------------------------------------------------------------- models and caches
+@app.get("/api/models")
+def models_list():
+    env = {k: os.environ.get(k) for k in ("HOME", "XDG_CACHE_HOME", "HF_HOME", "INSIGHTFACE_HOME",
+                                          "TORCH_HOME", "PIP_CACHE_DIR", "TMPDIR")}
+    return {"items": models.listing(), "cache_env": env}
+
+
+@app.delete("/api/models/{key}")
+def models_delete(key: str):
+    if key not in (*models.MODELS, "cache"):
+        raise HTTPException(404)
+    job = _active_job(get_con())
+    if job and key in models.MODELS and job["kind"] in models.MODELS[key]["jobs"]:
+        raise HTTPException(409, tr("main.model_in_use"))
+    return {"ok": True, "freed": models.delete(key)}
+
+
+# ---------------------------------------------------------------- module C: suggestions
+@app.get("/api/suggest/status")
+def suggest_status():
+    con = get_con()
+    prefs = get_prefs(con)
+    todo = classify.todo(con)
+    scope_shas = {f["sha256"] for f in get_catalog().files.values()}
+    done = sum(1 for r in con.execute("SELECT sha FROM ai_scan WHERE ver=?", (classify.AI_VER,)) if r[0] in scope_shas)
+    rate = prefs.get("ai_rate") or 0
+    assumed = rate <= 0
+    if assumed:
+        rate = 8.0 * max(1, prefs["ai_workers"])
+    return {"models": classify.models_present(), "model_url": classify.BASE_URL, "model_mb": 150,
+            "images_in_scope": len(scope_shas), "done": done, "to_process": len(todo),
+            "seconds": int(len(todo) / rate), "rate": rate, "rate_assumed": assumed,
+            "min_score": prefs["suggest_min_score"], "folders_selected": _folders_selected(con)}
+
+
+@app.post("/api/suggest/models")
+def suggest_models():
+    if classify.models_present():
+        return {"ok": True, "present": True}
+    return _create_job("clipmodels")
+
+
+@app.post("/api/suggest/start")
+def suggest_start():
+    if not classify.models_present():
+        raise HTTPException(409, tr("main.classify_models_missing"))
+    if not get_con().execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
+        raise HTTPException(400, tr("main.no_folder_selected"))
+    return _create_job("classify")
+
+
+@app.get("/api/suggest")
+@filtered("items")
+def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person: int | None = None,
+                 offset: int = 0, limit: int = 5000):
+    shas = faces.person_shas(get_con(), person) if person else None
+    r = suggest.compute(norm_rel(folder) if folder else None, shas)
+    wa = r.pop("whatsapp")
+    if cat == "whatsapp":
+        items = [i for i in wa if not sub or i["sub"] == sub]
+    else:
+        items = [i for i in r["items"] if not cat or i["category"] == cat]
+    return {**r, "total": len(items), "items": items[offset: offset + limit]}
+
+
+# ---------------------------------------------------------------- review mode
+@app.get("/api/review")
+@filtered("items")
+def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
+                sub: str = "", unreviewed: bool = False, sort: str = "date"):
+    """Images for review mode, filtered by folder, person, suggestion category
+    (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
+    'reviewed' flag and not in one of the two review basket columns)."""
+    con = get_con()
+    cat_ = get_catalog()
+    folder = norm_rel(folder) if folder else ""
+    shas = faces.person_shas(con, person) if person else None
+    if cat:
+        r = suggest.compute(folder or None, shas)
+        if cat == "whatsapp":
+            ids = {i["id"]: i for i in r["whatsapp"] if not sub or i["sub"] == sub}
+        else:
+            ids = {i["id"]: i for i in r["items"] if i["category"] == cat or cat == "any"}
+        items = [{**cat_.files[i], "_s": ids[i]} for i in ids]
+    else:
+        items = [f for f in cat_.files.values()
+                 if (not folder or f["folder"] == folder or (recursive and f["folder"].startswith(folder + "/")))
+                 and (shas is None or f["sha256"] in shas)]
+    flags: dict[str, set[str]] = {}
+    # only 'reviewed' counts as seen; 'keep' (protection) is a separate mark
+    for p, fl in con.execute("SELECT path, flag FROM st.file_flags WHERE flag='reviewed'"):
+        flags.setdefault(p, set()).add(fl)
+    binned = bins.paths(con)
+    items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
+    total_all = len(items)
+    seen = lambda f: f["path"] in flags or f["path"] in binned  # noqa: E731
+    if unreviewed:
+        items = [f for f in items if not seen(f)]
+    if sort == "path":
+        items.sort(key=lambda f: f["path"])
+    elif cat == "whatsapp":
+        order = {k: n for n, k in enumerate(suggest.WA_SUBS)}
+        items.sort(key=lambda f: (order.get(f["_s"]["sub"], 9), -(f["_s"].get("score") or 0), f["path"]))
+    else:
+        items.sort(key=lambda f: (f.get("taken_at") or "", f["path"]), reverse=True)
+    out = []
+    for f in items:
+        d = public(f)
+        d["reviewed"] = seen(f)
+        d["bin"] = binned.get(f["path"])
+        if "_s" in f:
+            s_ = f["_s"]
+            d.update(category=s_.get("category"), score=s_.get("score"), reasons=s_.get("reasons", []),
+                     sub=s_.get("sub"), wa_reasons=s_.get("wa_reasons"))
+        out.append(d)
+    _mark_series(items, out)
+    return {"items": out, "total": len(out), "total_unfiltered": total_all,
+            "reviewed": sum(1 for f in items if seen(f))}
+
+
+def _ts(v):
+    try:
+        return dt.datetime.fromisoformat(v).timestamp() if v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _related(a: dict, b: dict, max_gap: float = 10, max_dist: int = 8) -> bool:
+    """Neighbours in the review mode order belong to one series when they were taken
+    within a few seconds or look nearly the same (perceptual hash)."""
+    ta, tb = _ts(a.get("taken_at")), _ts(b.get("taken_at"))
+    if ta is not None and tb is not None and abs(ta - tb) <= max_gap:
+        return True
+    pa, pb = a.get("phash"), b.get("phash")
+    if pa is not None and pb is not None:
+        return ((pa ^ pb) & 0xFFFFFFFFFFFFFFFF).bit_count() <= max_dist
+    return False
+
+
+def _mark_series(items: list, out: list) -> None:
+    """Film strip: consecutive related images get series id, size and position."""
+    start, sid = 0, 0
+    for i in range(1, len(items) + 1):
+        if i < len(items) and _related(items[i - 1], items[i]):
+            continue
+        if i - start >= 2:
+            sid += 1
+            for k in range(start, i):
+                out[k].update(series=sid, series_n=i - start, series_pos=k - start + 1)
+        start = i
+
+
+# ---------------------------------------------------------------- review basket
+@app.get("/api/bins")
+@filtered("remove", "keep")
+def bins_list(person: int | None = None):
+    return bins.listing(person)
+
+
+@app.get("/api/bins/counts")
+def bins_counts():
+    return bins.counts()
+
+
+SOURCES = ("review", "suggestion", "person")
+
+
+@app.post("/api/bins/put")
+def bins_put(body: dict = Body(...)):
+    b = body.get("bin")
+    if b not in (*bins.BINS, None):
+        raise HTTPException(400, "bin")
+    src = body.get("source") if body.get("source") in SOURCES else None
+    return {"ok": True, "count": bins.put([int(i) for i in body.get("ids", [])], b, src)}
+
+
+@app.post("/api/bins/person")
+def bins_person(body: dict = Body(...)):
+    """All images of a person into a bin (preview=true only counts)."""
+    if body.get("bin") not in bins.BINS:
+        raise HTTPException(400, "bin")
+    pid = int(body.get("person", 0))
+    if not get_con().execute("SELECT 1 FROM st.persons WHERE id=?", (pid,)).fetchone():
+        raise HTTPException(404, tr("main.person_not_found"))
+    return bins.put_person(pid, body["bin"], bool(body.get("preview")))
+
+
+@app.post("/api/bins/apply")
+def bins_apply(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    ids = [int(i) for i in body.get("ids", [])]
+    if not ids:
+        raise HTTPException(400, tr("main.no_images_selected"))
+    return bins.apply(ids, dry)
+
+
+@app.post("/api/bins/finish")
+def bins_finish(body: dict = Body(default={})):
+    ids = body.get("ids")
+    return {"ok": True, "count": bins.finish_keep([int(i) for i in ids] if ids else None)}
+
+
+# ---------------------------------------------------------------- module D: faces / persons
+MARKS = ("keep", "unimportant", "neutral")
+
+
+@app.get("/api/faces/status")
+def faces_status():
+    con = get_con()
+    prefs = get_prefs(con)
+    todo = faces.todo(con)
+    scope_shas = {f["sha256"] for f in get_catalog().files.values()}
+    done = con.execute("SELECT sha FROM face_scan WHERE ver=?", (faces.FACE_VER,)).fetchall()
+    rate = prefs.get("face_rate") or 0
+    assumed = rate <= 0
+    if assumed:
+        rate = 1.0 * max(1, prefs["face_workers"])
+    return {
+        "models": faces.models_present(), "model_url": faces.MODEL_URL, "model_mb": 280,
+        "images_in_scope": len(scope_shas),
+        "done": sum(1 for r in done if r[0] in scope_shas),
+        "to_process": len(todo), "seconds": int(len(todo) / rate), "rate": rate, "rate_assumed": assumed,
+        "faces": con.execute("SELECT COUNT(*) FROM faces").fetchone()[0],
+        "persons": con.execute("SELECT COUNT(*) FROM st.persons").fetchone()[0],
+        "workers": prefs["face_workers"],
+        "folders_selected": _folders_selected(con),
+    }
+
+
+@app.post("/api/faces/models")
+def faces_models():
+    if faces.models_present():
+        return {"ok": True, "present": True}
+    return _create_job("models")
+
+
+@app.post("/api/faces/start")
+def faces_start():
+    if not faces.models_present():
+        raise HTTPException(409, tr("main.face_models_missing"))
+    if not get_con().execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
+        raise HTTPException(400, tr("main.no_folder_selected"))
+    return _create_job("faces")
+
+
+def _person_rows(con) -> dict[int, dict]:
+    """Persons with their faces in the current selection; cover = chosen face or best face."""
+    scope = {f["sha256"] for f in get_catalog().files.values()}
+    persons = {r["id"]: {**dict(r), "faces": 0, "images": set(), "cover_face": None, "_best": -1.0}
+               for r in con.execute("SELECT * FROM st.persons")}
+    for r in con.execute("SELECT f.id, f.sha, f.idx, f.score, p.person_id FROM faces f "
+                         "JOIN st.face_person p ON p.face = f.sha || ':' || f.idx WHERE p.how != 'rejected'"):
+        pr = persons.get(r["person_id"])
+        if pr is None or r["sha"] not in scope:
+            continue
+        pr["faces"] += 1
+        pr["images"].add(r["sha"])
+        rank = 9.0 if pr["cover"] == f"{r['sha']}:{r['idx']}" else r["score"]
+        if rank > pr["_best"]:
+            pr["cover_face"], pr["_best"] = r["id"], rank
+    return persons
+
+
+def _person_public(p: dict) -> dict:
+    by_sha = get_catalog().by_sha       # images = files in the selection (copies count, like in the views)
+    return {"id": p["id"], "name": p["name"], "mark": p["mark"], "faces": p["faces"],
+            "images": sum(len(by_sha.get(s, ())) for s in p["images"]), "cover_face": p["cover_face"]}
+
+
+@app.get("/api/persons")
+def persons_list(show: str = "all", min_images: int = 1):
+    con = get_con()
+    out = [_person_public(p) for p in _person_rows(con).values() if len(p["images"]) >= min_images]
+    if show == "named":
+        out = [p for p in out if p["name"]]
+    elif show == "unnamed":
+        out = [p for p in out if not p["name"]]
+    elif show in MARKS:
+        out = [p for p in out if p["mark"] == show]
+    out.sort(key=lambda p: (p["name"] is None, -p["images"], (p["name"] or "").lower()))
+    return {"items": out}
+
+
+@app.get("/api/persons/{pid}")
+def person_detail(pid: int):
+    con = get_con()
+    p = _person_rows(con).get(pid)
+    if not p:
+        raise HTTPException(404)
+    cat = get_catalog()
+    items = [f for f in cat.files.values() if f["sha256"] in p["images"]]
+    items.sort(key=lambda f: (f.get("taken_at") or "", f["path"]), reverse=True)
+    return {**_person_public(p), "items": [public(f) for f in items]}
+
+
+@app.get("/api/persons/{pid}/faces")
+def person_faces(pid: int, limit: int = 500):
+    con = get_con()
+    scope = {}
+    for f in get_catalog().files.values():
+        scope.setdefault(f["sha256"], f["id"])
+    out = []
+    for r in con.execute("SELECT f.id, f.sha, f.idx, f.score, p.how FROM faces f JOIN st.face_person p "
+                         "ON p.face = f.sha || ':' || f.idx WHERE p.person_id=? AND p.how != 'rejected' "
+                         "ORDER BY f.score DESC", (pid,)):
+        if r["sha"] in scope:
+            out.append({"face": r["id"], "key": f"{r['sha']}:{r['idx']}", "file_id": scope[r["sha"]],
+                        "score": r["score"], "how": r["how"]})
+    return {"items": out[:limit], "total": len(out)}
+
+
+@app.put("/api/persons/{pid}")
+def person_update(pid: int, body: dict = Body(...)):
+    con = get_con()
+    if not con.execute("SELECT 1 FROM st.persons WHERE id=?", (pid,)).fetchone():
+        raise HTTPException(404)
+    with tx(con):
+        if "name" in body:
+            name = (str(body["name"] or "").strip() or None)
+            if name and len(name) > 80:
+                raise HTTPException(400, tr("main.name_too_long"))
+            con.execute("UPDATE st.persons SET name=? WHERE id=?", (name, pid))
+        if "mark" in body:
+            if body["mark"] not in MARKS:
+                raise HTTPException(400, "mark")
+            con.execute("UPDATE st.persons SET mark=? WHERE id=?", (body["mark"], pid))
+        if "cover" in body:
+            r = con.execute("SELECT sha, idx FROM faces WHERE id=?", (int(body["cover"]),)).fetchone()
+            if r:
+                con.execute("UPDATE st.persons SET cover=? WHERE id=?", (f"{r['sha']}:{r['idx']}", pid))
+    return person_detail(pid) | {"items": None}
+
+
+@app.post("/api/persons/merge")
+def persons_merge(body: dict = Body(...)):
+    """Merge source persons into target. The target keeps its name (or takes the first source name)."""
+    con = get_con()
+    target = int(body["target"])
+    sources = [int(x) for x in body.get("sources", []) if int(x) != target]
+    t = con.execute("SELECT * FROM st.persons WHERE id=?", (target,)).fetchone()
+    if not t or not sources:
+        raise HTTPException(400, tr("main.merge_target_missing"))
+    with tx(con):
+        for sid in sources:
+            s = con.execute("SELECT * FROM st.persons WHERE id=?", (sid,)).fetchone()
+            if not s:
+                continue
+            if not t["name"] and s["name"]:
+                con.execute("UPDATE st.persons SET name=? WHERE id=?", (s["name"], target))
+                t = con.execute("SELECT * FROM st.persons WHERE id=?", (target,)).fetchone()
+            if t["mark"] == "neutral" and s["mark"] != "neutral":
+                con.execute("UPDATE st.persons SET mark=? WHERE id=?", (s["mark"], target))
+                t = con.execute("SELECT * FROM st.persons WHERE id=?", (target,)).fetchone()
+            con.execute("UPDATE st.face_person SET person_id=? WHERE person_id=? AND how != 'rejected'",
+                        (target, sid))
+            con.execute("DELETE FROM st.face_person WHERE person_id=? AND how='rejected'", (sid,))
+            con.execute("DELETE FROM st.persons WHERE id=?", (sid,))
+    return {"ok": True, "target": target}
+
+
+@app.post("/api/persons/{pid}/faces/remove")
+def person_faces_remove(pid: int, body: dict = Body(...)):
+    """'Not this person': the faces leave the person and are not assigned automatically again."""
+    con = get_con()
+    keys = []
+    for fid in body.get("faces", []):
+        r = con.execute("SELECT sha, idx FROM faces WHERE id=?", (int(fid),)).fetchone()
+        if r:
+            keys.append(f"{r['sha']}:{r['idx']}")
+    with tx(con):
+        for k in keys:
+            con.execute("UPDATE st.face_person SET how='rejected', at=? WHERE face=? AND person_id=?",
+                        (time.time(), k, pid))
+    return {"ok": True, "removed": len(keys)}
+
+
+@app.post("/api/file/{fid}/rebuild")
+def file_rebuild(fid: int):
+    """'Rebuild thumbnail' in the big view: index entry, thumbnail and preview from the original."""
+    try:
+        out = actions.rebuild_file(get_con(), fid)
+    except actions.ActionError as e:
+        raise HTTPException(400, str(e))
+    return {**out, "file": file_detail(fid)}
+
+
+@app.post("/api/maintenance/repair_replaced")
+def maintenance_repair_replaced():
+    return actions.repair_replaced()
+
+
+@app.get("/api/file/{fid}/faces")
+def file_faces(fid: int):
+    con = get_con()
+    r = _file_row(fid)
+    out = []
+    for f in con.execute("SELECT f.id, f.idx, f.x, f.y, f.w, f.h, f.score, p.person_id, p.how, ps.name, ps.mark "
+                         "FROM faces f LEFT JOIN st.face_person p ON p.face = f.sha || ':' || f.idx "
+                         "AND p.how != 'rejected' LEFT JOIN st.persons ps ON ps.id = p.person_id "
+                         "WHERE f.sha=? ORDER BY f.idx", (r["sha256"],)):
+        out.append(dict(f))
+    scanned = con.execute("SELECT 1 FROM face_scan WHERE sha=?", (r["sha256"],)).fetchone() is not None
+    return {"items": out, "scanned": scanned}
+
+
+@app.get("/api/face/{face_id}.webp")
+def face_thumb(face_id: int):
+    r = get_con().execute("SELECT thumb FROM faces WHERE id=?", (face_id,)).fetchone()
+    if not r or not r["thumb"]:
+        raise HTTPException(404)
+    p = settings.thumbs_dir / r["thumb"]
+    if not p.exists():
+        raise HTTPException(404)
+    return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.get("/{full_path:path}")
+def spa(full_path: str):
+    if full_path.startswith("api/"):
+        raise HTTPException(404)
+    f = FRONTEND / full_path
+    if full_path and f.is_file() and FRONTEND in f.resolve().parents:
+        return FileResponse(f)
+    index = FRONTEND / "index.html"
+    if index.exists():
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+    return PlainTextResponse(tr("main.frontend_not_built"), status_code=503)

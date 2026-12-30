@@ -1,0 +1,41 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** include real photos, file or folder names of your collection, names of
+        people, IP addresses or other personal data. Security issues: see SECURITY.md instead.
+  - type: input
+    id: version
+    attributes:
+      label: KoalaSift version
+      description: Shown at the bottom of the sidebar.
+      placeholder: "0.8.2"
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: How do you run KoalaSift?
+      options: [docker run, Docker Compose (one container), Split setup (app + worker), Docker Desktop, Other]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Steps to reproduce, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant lines of `docker logs koalasift` (remove personal paths).
+      render: text
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and operating system

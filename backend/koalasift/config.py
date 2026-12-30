@@ -1,0 +1,186 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+"""Runtime configuration, read once from environment variables (.env)."""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    v = os.environ.get(name)
+    if v is None or v == "":
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on", "ja")
+
+
+def _int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except ValueError:
+        return default
+
+
+def _owner(name: str, root: Path, idx: int) -> int:
+    v = os.environ.get(name, "").strip().lower()
+    if v.lstrip("-").isdigit():
+        return int(v)
+    try:
+        st = os.stat(root)
+        return (st.st_uid, st.st_gid)[idx]
+    except OSError:
+        return 0
+
+
+def _layout(v: str) -> str:
+    v = (v or "").strip().lower()
+    return "nextcloud" if v == "nextcloud" else "folder"   # "plain" is the old name of folder
+
+
+@dataclass(frozen=True)
+class Library:
+    """One source (library): a scannable image tree (see sources.py).
+
+    ``prefix`` starts every stored path of the source ("" or "<user>/files" for the source
+    taken over from the fixed configuration, ":<slug>" for added ones); ``root`` is the real
+    directory in the container; ``base`` the chosen folder (Nextcloud: the data folder).
+    """
+
+    name: str
+    prefix: str
+    nc_user: str | None = None
+    root: str = ""
+    kind: str = "folder"
+    role: str = "original"
+    writable: bool = True
+    sid: int = 0
+    uid: str = ""
+    fsid: str = ""
+    base: str = ""
+
+
+LEGACY_CLEANUP_DIRNAMES = ("_Aufräumen",)
+
+
+@dataclass(frozen=True)
+class Settings:
+    library_root: Path = Path(os.environ.get("KS_LIBRARY_ROOT", "/library"))
+    data_dir: Path = Path(os.environ.get("KS_DATA_DIR", "/data"))
+    # folder = any image folder (default); nextcloud = <root>/<user>/files/... plus occ files:scan
+    layout: str = _layout(os.environ.get("KS_LAYOUT", "folder"))
+    nc_users: tuple[str, ...] = field(
+        default_factory=lambda: tuple(
+            u.strip() for u in os.environ.get("KS_NC_USERS", "").split(",") if u.strip()
+        )
+    )
+    # name of the cleanup folder in every source; same in every language. Older installations
+    # used "_Aufräumen": an existing folder of that name keeps being used (see paths.cleanup_name)
+    cleanup_dirname: str = os.environ.get("KS_CLEANUP_DIRNAME", "").strip() or "_KoalaSift-Cleanup"
+    cleanup_dirname_fixed: bool = bool(os.environ.get("KS_CLEANUP_DIRNAME", "").strip())
+    secret_key: str = os.environ.get("KS_SECRET_KEY", "")  # optional; default: data/state/secret.key
+    trusted_proxies: str = os.environ.get("KS_TRUSTED_PROXIES", "").strip()
+    session_hours: int = _int("KS_SESSION_HOURS", 24 * 7)
+    occ_template: str = os.environ.get(
+        "KS_OCC_TEMPLATE",
+        'docker exec --user www-data nextcloud-aio-nextcloud php occ files:scan --path="{path}"',
+    )
+    occ_ssh_enabled: bool = _bool("KS_OCC_SSH_ENABLED", False)
+    occ_ssh_target: str = os.environ.get("KS_OCC_SSH_TARGET", "")
+    occ_ssh_key: str = os.environ.get("KS_OCC_SSH_KEY", "/data/state/ssh/id_ed25519")
+    host_library_path: str = os.environ.get("KS_LIBRARY_HOST_PATH", "")
+    read_only: bool = _bool("KS_READ_ONLY", False)  # set in the worker container
+
+    # owner of new files; "auto" (default) = owner of the library root (same rule as the entrypoint)
+    @property
+    def file_uid(self) -> int:
+        return _owner("KS_FILE_UID", self.library_root, 0)
+
+    @property
+    def file_gid(self) -> int:
+        return _owner("KS_FILE_GID", self.library_root, 1)
+
+    @property
+    def libraries(self) -> list[Library]:
+        """All sources (stored in state.db; the first one is taken over from KS_LAYOUT etc.)."""
+        from .sources import libraries          # late import: sources needs the database
+        return libraries()
+
+    @property
+    def nextcloud(self) -> bool:
+        """At least one Nextcloud source (occ command, owner 33:0)."""
+        try:
+            return any(lib.kind == "nextcloud" for lib in self.libraries)
+        except Exception:
+            return self.layout == "nextcloud"
+
+    @property
+    def source_url(self) -> str:
+        """Where users get the source code (AGPL section 13): KS_SOURCE_URL, else the release tag
+        of this version in the official repository. Forks set KS_SOURCE_URL to their own repo."""
+        from .version import VERSION
+        return os.environ.get("KS_SOURCE_URL", "").strip() or f"https://github.com/szillm/koalasift/tree/v{VERSION}"
+
+    @property
+    def library_name(self) -> str:
+        """Display name in folder mode: KS_LIBRARY_NAME or the last part of the host path."""
+        name = os.environ.get("KS_LIBRARY_NAME", "").strip()
+        if not name and self.host_library_path:
+            name = self.host_library_path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+            if name.endswith(":"):      # a bare drive like D:/
+                name = ""
+        return name or "Photos"
+
+    # data sub directories
+    @property
+    def state_dir(self) -> Path:
+        return self.data_dir / "state"
+
+    @property
+    def journal_dir(self) -> Path:
+        return self.state_dir / "journal"
+
+    @property
+    def index_dir(self) -> Path:
+        return self.data_dir / "index"
+
+    @property
+    def thumbs_dir(self) -> Path:
+        return self.data_dir / "thumbs"
+
+    @property
+    def previews_dir(self) -> Path:
+        return self.data_dir / "previews"
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.data_dir / "logs"
+
+
+settings = Settings()
+
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif"}
+COMPANION_EXTS = (".mov", ".MOV", ".mp4", ".MP4")  # live photo partner files
+
+# Defaults for user-tunable settings (stored in state.db, editable in the UI)
+DEFAULT_PREFS: dict = {
+    "dry_run": True,
+    "first_write_ack": False,
+    "workers": 4,
+    "nice": 10,
+    "read_limit_mb_s": 0,  # 0 = unlimited
+    "similar_threshold": 6,
+    "gray_min_fraction": 0.04,
+    "replace_min_similarity": 0.9,   # visual match of the intact part needed for a replacement
+    "broken_count_suspect": False,   # count "suspect" images in the overview numbers
+    "show_soon": True,               # show planned areas ("Coming soon") in the navigation and the overview
+    "preview_cache_mb": 10240,
+    "measured_rate": 0.0,  # images per second of the last scan (for estimates)
+    "face_workers": 3,     # parallel processes for face recognition (about 0.5 GB RAM each)
+    "face_rate": 0.0,      # images per second of the last face run (for estimates)
+    "ai_workers": 2,       # parallel processes for the image classification
+    "ai_rate": 0.0,        # images per second of the last classification (for estimates)
+    "suggest_min_score": 0.6,   # suggestions below this score are not shown
+    "wizard_done": False,       # setup assistant finished or skipped
+    "language": "",             # UI language: "" = automatic (KS_DEFAULT_LANGUAGE, browser), "en", "de"
+}

@@ -1,0 +1,283 @@
+Deutsch: [README.de.md](README.de.md)
+
+# KoalaSift
+
+[![License: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+
+*Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
+
+**Version 0.8.2 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+
+![A broken image next to its intact copy](docs/screenshots/compare.png)
+
+KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology, Unraid, …), Windows or macOS, also on NTFS/exFAT drives. An optional mode cleans a Nextcloud data directory directly.
+
+**Nothing is deleted directly.** Images you remove are moved into a cleanup folder inside their source, `_KoalaSift-Cleanup/<date>/<original path>`, and can be restored at any time. Only *Delete permanently* empties it.
+
+## Contents
+
+- [Features](#features)
+- [Quick start](#quick-start)
+- [Docker Compose](#docker-compose)
+- [First steps](#first-steps)
+- [Configuration](#configuration)
+- [Picture folders and drives](#picture-folders-and-drives)
+- [Nextcloud](#nextcloud)
+- [Optional AI features](#optional-ai-features)
+- [Security](#security)
+- [Update, backup, uninstall](#update-backup-uninstall)
+- [FAQ](#faq)
+- [License](#license)
+
+Detailed guide (NAS, Docker Desktop, drives, reverse proxy, all settings): [docs/install.md](docs/install.md). Terms used in the interface: [docs/glossary.md](docs/glossary.md).
+
+## Features
+
+- **Folders:** choose the folders to scan with checkboxes, give them the role **Original** or **Backup**, or mark them **Excluded**. Several **sources** at once (picture folders, external drives, a Nextcloud).
+- **Scan only when you start it**, incremental: pause, cancel and resume (also after a restart). Per image: SHA-256, perceptual hashes, EXIF, integrity, sharpness, JPEG quality.
+- **Broken images** in two levels: *broken* (truncated, zero bytes, decoding errors, typical abort patterns such as a grey block) and **Suspect** (only visually conspicuous). **Replace** a broken image with an intact copy only on evidence: the intact part is compared tile by tile; name or date alone are never enough.
+- **Duplicates:** exact and similar copies, also across sources. KoalaSift suggests the **Best image** (intact › resolution › camera EXIF › folder with role Original › oldest date). Bulk rules with preview.
+- **Suggestions:** memes, screenshots, greetings/stickers, photos of documents, poor quality and a separate WhatsApp area – based on a local AI classification plus file name, EXIF, sharpness and brightness. Every suggestion shows its reasons.
+- **People** (optional): local face recognition on the CPU; name and merge people, mark them as important so their images are protected everywhere.
+- **Review mode:** go through images one by one with the keyboard (`K` = **Keep**, `Delete` = **To remove**). A filmstrip groups **Series** (shots taken in a row): "keep the best, remove the rest".
+- **Review basket:** all decisions are collected first and only applied when you say so.
+- **Cleanup** page: everything in the cleanup folder with origin, reason, time and size; **Restore** or **Delete permanently** (double confirmation).
+- **Safety:** **Dry run** on by default, **Undo** per action and batch, action **Log** (JSON/CSV), backup reminder before the first real change, moving keeps owner, permissions and modification time. Live Photos: the matching `.MOV`/`.MP4` always moves along.
+- English and German interface, switchable on the login page and in the settings. Dark, photo-app style interface with a timeline, also usable on a phone.
+
+| Overview | Folders | Duplicates | Cleanup |
+|---|---|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![Folders](docs/screenshots/folder.png) | ![Duplicates](docs/screenshots/duplicates.png) | ![Cleanup](docs/screenshots/cleanup.png) |
+
+*The screenshots show synthetic test images, no real photos.*
+
+## Quick start
+
+You need Docker (Linux: Docker Engine; Windows/macOS: [Docker Desktop](https://www.docker.com/products/docker-desktop/)). One container is enough:
+
+```bash
+docker run -d --name koalasift -p 8765:8765 \
+  -e PUID=1000 -e PGID=1000 \
+  -v /path/to/your/photos:/photos \
+  -v ./koalasift-data:/data \
+  ghcr.io/szillm/koalasift:latest
+```
+
+- `/path/to/your/photos` is your picture folder, `./koalasift-data` is where KoalaSift keeps its index, thumbnails and settings. On older Docker versions that do not accept relative paths, use `$PWD/koalasift-data` instead.
+- `PUID`/`PGID`: the user and group that KoalaSift runs as and that owns new and moved files (on Linux, `id` shows yours).
+- `-p 8765:8765` makes KoalaSift reachable from your network. For this computer only, use `-p 127.0.0.1:8765:8765`. Never expose it to the internet (see [Security](#security)).
+
+Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
+
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.8.2` instead of `latest` if you want to update deliberately.
+
+## Docker Compose
+
+```bash
+mkdir koalasift && cd koalasift
+curl -fsSLO https://raw.githubusercontent.com/szillm/koalasift/main/compose.yaml
+curl -fsSL  https://raw.githubusercontent.com/szillm/koalasift/main/.env.example -o .env
+nano .env            # at least KS_LIBRARY_HOST_PATH, PUID/PGID, maybe KS_BIND_IP
+docker compose up -d
+```
+
+The most important values in `.env`:
+
+```ini
+KS_LIBRARY_HOST_PATH=/path/to/your/photos   # mounted as /photos
+PUID=1000
+PGID=1000
+KS_BIND_IP=127.0.0.1    # this computer only; LAN: the computer's address, e.g. 192.168.1.10
+KS_PORT=8765
+```
+
+`compose.yaml` runs one container with the web app and the scan worker. A complete example that you can also use on its own:
+
+```yaml
+services:
+  koalasift:
+    image: ghcr.io/szillm/koalasift:latest
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    volumes:
+      # add :ro for a read-only picture folder
+      - ${KS_LIBRARY_HOST_PATH:?set KS_LIBRARY_HOST_PATH in .env}:/photos
+      - ${KS_DATA_HOST_PATH:-./data}:/data
+    ports:
+      - "${KS_BIND_IP:-127.0.0.1}:${KS_PORT:-8765}:8765"
+    mem_limit: ${KS_MEM:-4g}
+    stop_grace_period: 30s
+```
+
+More compose files in the repository:
+
+| File | Purpose |
+|---|---|
+| `compose.yaml` | Default: one container (`koalasift`) |
+| `compose.split.yaml` | Advanced: two containers, web app (`app`) and a separate scan worker (`worker`) that only reads the pictures, each with its own memory and CPU limits |
+| `compose.drives.yaml` / `compose.split.drives.yaml` | Linux: external drives below `/mnt` and `/media`, also when plugged in later |
+| `compose.build.yaml` / `compose.split.build.yaml` | Build the image from the source instead of pulling it |
+
+Combine them with `COMPOSE_FILE` in `.env`, e.g. `COMPOSE_FILE=compose.yaml:compose.drives.yaml` (Windows: `;` instead of `:`).
+
+**Windows and macOS with Docker Desktop:** download the source code from the [releases page](https://github.com/szillm/koalasift/releases), unpack it to a permanent place and double-click `start-koalasift.bat` (Windows) or `start-koalasift.command` (macOS). On first start the script creates `.env` and opens it so you can enter your picture folder. Stop KoalaSift with `stop-koalasift.bat` / `stop-koalasift.command`. Details, NAS systems (Synology, Unraid) and more: [docs/install.md](docs/install.md).
+
+## First steps
+
+<img src="docs/screenshots/wizard.png" alt="The setup assistant suggests the mounted picture folder as the first source" width="640">
+
+1. **First-run setup:** open `http://<IP>:8765` and create the user and password (at least 10 characters). Only an argon2 hash is stored. Until a user exists, anyone who can reach KoalaSift can open this page – so do it right after the first start.
+2. **Setup assistant:** it explains the workflow and suggests `/photos` (your mounted picture folder) as the first **Source**. Choose the role (**Original** for your main collection, **Backup** for copies) and whether KoalaSift may write there. It also explains the **Dry run**.
+3. **Folders → Scan folders:** lists your folder tree quickly (no image analysis yet).
+4. **Choose folders** with the checkboxes and start the **Scan**. The overview shows progress and an estimated time.
+5. Check **Broken images**, **Duplicates** and **Suggestions**, or use **Review mode**. Your decisions go into the **Review basket**; apply it to move the images into the cleanup folder.
+6. **Dry run** is on: every action only shows what would happen. Switch it off in the **Settings** when you are ready; KoalaSift asks about a backup before the first real change.
+7. On the **Cleanup** page you can **Restore** images or **Delete permanently** when you are sure.
+
+Nothing runs automatically: KoalaSift only scans and changes files when you start it.
+
+## Configuration
+
+Settings are environment variables (`-e` with `docker run`, or `.env` with Compose). Tuning options such as dry run, parallel workers and thresholds are in the web interface under **Settings**.
+
+| Variable | Meaning |
+|---|---|
+| `PUID`, `PGID` | User and group id KoalaSift runs as; owner of new and moved files in folder sources (like linuxserver.io images). Empty: the owner of the picture folder |
+| `TZ` | Time zone, e.g. `Europe/Berlin` |
+| `KS_DEFAULT_LANGUAGE` | `en` or `de`. Without it: browser language, otherwise English. Every user can switch EN/DE on the login page and in the settings |
+| `KS_ALLOWED_ROOTS` | Container paths where sources may be added, comma separated. The picture folder (`/photos`) is always allowed; system folders never |
+| `KS_MODE` | `all` (default: web app and worker in one container), `app` or `worker` (used by `compose.split.yaml`) |
+| `KS_TRUSTED_PROXIES` | IPs of reverse proxies whose `X-Forwarded-*` headers are trusted (off when empty) |
+| `KS_SESSION_HOURS` | Login session length in hours (default 168 = 7 days) |
+| `KS_LIBRARY_HOST_PATH`, `KS_DATA_HOST_PATH` | Compose: picture folder and data folder on the host (default data folder `./data`) |
+| `KS_BIND_IP`, `KS_PORT` | Compose: address and port of the web interface (default `127.0.0.1:8765`) |
+| `KS_MEM` | Compose: memory limit (default `4g`); `compose.split.yaml`: `KS_APP_MEM`, `KS_APP_CPUS`, `KS_WORKER_MEM`, `KS_WORKER_CPUS` |
+| `KS_OCC_TEMPLATE`, `KS_OCC_SSH_*` | Only for [Nextcloud](#nextcloud) sources |
+
+All variables, including rarely needed ones: [docs/install.md#all-settings](docs/install.md#all-settings).
+
+## Picture folders and drives
+
+- **The first folder** is the one you mount as `/photos`. More folders and drives are added in the web interface: **Folders → Sources → Add source** (name, folder browser, type *Folder* or *Nextcloud*, default role, write permission). They must lie below an area in `KS_ALLOWED_ROOTS`, so mount them into the container first, e.g. `-v /path/to/archive:/archive -e KS_ALLOWED_ROOTS=/photos,/archive`.
+- **External USB drives (Linux):** add `compose.drives.yaml`. It mounts `/mnt` and `/media` of the host with `rslave` propagation, so drives plugged in after the start become visible too.
+- **NAS:** Synology `/volume1/photo`, Unraid `/mnt/user/Photos` – see [docs/install.md](docs/install.md#nas-systems).
+- **Read-only:** mount with `:ro` and switch off write permission for the source. KoalaSift then only analyses it.
+- **Offline:** if a drive is unplugged, its source is shown as **Offline**. Index and decisions are kept, actions are locked, scans skip it. When it comes back – even under another mount path – KoalaSift recognises it by a small `.koalasift-id` file (writable folder sources) or by the file system id.
+- **Cleanup folder:** each source has its own `_KoalaSift-Cleanup` folder on the same drive, so removing is a fast rename. Replacing a broken image with a copy from another drive copies the file; the broken original goes into the cleanup folder of its own source.
+
+## Nextcloud
+
+Only needed if you want to clean a **Nextcloud data directory directly** (the folder with `<user>/files/…`). For ordinary folders that Nextcloud does not manage, use the normal folder type.
+
+1. Mount the Nextcloud data directory, e.g. `-v /mnt/ncdata:/photos` (or `KS_LIBRARY_HOST_PATH=/mnt/ncdata`).
+2. Add a source of type **Nextcloud** and choose the Nextcloud user (one source per user). The cleanup folder is then `<user>/files/_KoalaSift-Cleanup`.
+3. New folders and replacement copies get the owner of the Nextcloud files (normally `www-data`, 33:0). For this the container must start as root (the default – do not set `user:`); KoalaSift then drops root and keeps only the right to change owners.
+4. Nextcloud notices changes in its data directory only after a file scan. The **Cleanup** page shows the matching `occ files:scan` command to copy (template: `KS_OCC_TEMPLATE`, default for Nextcloud AIO with the container `nextcloud-aio-nextcloud`). Optionally KoalaSift runs it via SSH (`KS_OCC_SSH_ENABLED`, `KS_OCC_SSH_TARGET`).
+
+Moving files at file level gives them new Nextcloud file ids: shares, tags and comments of moved files are lost. Without a Nextcloud source none of this appears. Details: [docs/install.md#nextcloud](docs/install.md#nextcloud).
+
+## Optional AI features
+
+The models are **not** part of the image. They are downloaded on first use (button on the page) into `/data/models` and can be deleted again under **Settings → Models & storage**. Everything else works without them.
+
+| Feature | Model | Size | License |
+|---|---|---|---|
+| Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova | ~150 MB | MIT ([model card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
+| People | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** ([InsightFace](https://github.com/deepinsight/insightface#license)) |
+
+All analysis runs locally on the CPU; no images leave your computer.
+
+## Security
+
+**KoalaSift is meant for your own computer or local network. Never expose it to the internet.** Whoever is logged in can move, replace and permanently delete photos.
+
+- Use it in the LAN only, or from outside through a VPN (e.g. WireGuard) or a reverse proxy with access control (e.g. Traefik with an IP allow list, or Authentik). Set the proxy's IP in `KS_TRUSTED_PROXIES`.
+- Login with an argon2 password hash and a signed session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS); after 10 failed attempts per IP (30 in total) within 5 minutes, login is blocked for the rest of the 5 minutes.
+- The container starts as root only to prepare the data folder, then drops to `PUID`/`PGID`. The web app keeps only the file capabilities `CHOWN`, `FOWNER` and `DAC_OVERRIDE` (needed for sources with different owners, e.g. Nextcloud or a USB drive), the scan worker only `DAC_OVERRIDE`. A write guard in the code allows changes only in writable sources, in selected and scanned folders and in the cleanup folder; never through symlinks.
+- No fonts or scripts are loaded from external servers.
+
+## Update, backup, uninstall
+
+**Update:**
+
+```bash
+# docker run: pull, then remove and re-create the container with the same command as before
+docker pull ghcr.io/szillm/koalasift:latest
+docker rm -f koalasift
+# Compose:
+docker compose pull && docker compose up -d
+```
+
+**Backup:** `data/state` holds your decisions, sources, login and the action log – back it up. `index`, `thumbs`, `previews`, `models` and `cache` can be rebuilt.
+
+**Forgotten password:**
+
+```bash
+docker exec -it koalasift python -m koalasift.auth reset-password     # docker run
+docker compose exec koalasift python -m koalasift.auth reset-password # Compose (split: app)
+```
+
+`remove-user` instead of `reset-password` deletes the user; the setup page appears again.
+
+**Uninstall:** first empty the cleanup folders (**Cleanup → Delete permanently**) or restore what you want to keep – they stay inside your picture folders. Then remove the container (`docker rm -f koalasift` or `docker compose down`), the image (`docker rmi ghcr.io/szillm/koalasift:latest`) and the data folder. KoalaSift creates nothing outside its data folder and your sources.
+
+**Upgrading from a version with `_Aufräumen`:** older versions named the cleanup folder `_Aufräumen`. It is still recognised and used. To rename it everywhere (including all stored paths), run `docker exec -it koalasift python -m koalasift.cleanup_migrate` to see the plan and add `--apply` to do it (while no scan is running).
+
+## FAQ
+
+**A folder is missing in the folder tree.** Usually missing permissions, e.g. folders restored from a backup as root. KoalaSift shows a warning on the overview and the folders page with path, owner, permissions and reason, plus a `chown` command to copy. Run it on the host and repeat **Scan folders**. KoalaSift never changes permissions itself.
+
+**The scan is slow.** The first scan reads every image completely (hashes, integrity). It runs in the background, can be paused and resumed, and later scans only look at new or changed files. The estimate on the overview is based on the speed of the last scan. Parallel workers and a read limit are in the **Settings**.
+
+**Why does nothing happen when I remove images?** **Dry run** is on by default. Switch it off in the **Settings**.
+
+**Where do removed images go?** Into `_KoalaSift-Cleanup/<date>/<original path>` at the top of their source. Nothing is deleted until you choose **Delete permanently**.
+
+**How do I restore an image?** On the **Cleanup** page (**Restore**), or with **Undo** in the **Log**. You can also move the file back by hand.
+
+**Are duplicates found across sources?** Yes. Duplicates and replacements for broken images are found across all sources; the filter at the top limits every view to one source.
+
+**What about Live Photos?** A `.MOV`/`.MP4` file with the same name as the image always moves along.
+
+**Which formats are supported?** JPEG, PNG, HEIC/HEIF, WebP and GIF. Videos are not analysed.
+
+**Can I run several instances?** Yes: one folder (or env file) each, with its own `COMPOSE_PROJECT_NAME`, `KS_PORT` and `KS_DATA_HOST_PATH`.
+
+## License
+
+KoalaSift is free software under the **GNU Affero General Public License v3.0 or later**
+(AGPL-3.0-or-later), see [LICENSE](LICENSE) and [NOTICE](NOTICE). In plain words:
+
+- You may use KoalaSift for free, privately and commercially, study it, change it and pass it on.
+- If you pass on KoalaSift or a modified version, or let others use a modified version over a
+  network (e.g. as a hosted service), you must make its complete source code available to them
+  under the same license. Every page links to the source code ("Source code" in the sidebar and
+  under **Settings → About KoalaSift**); a modified version should point `KS_SOURCE_URL` to its own
+  source.
+- There is no warranty.
+
+**Commercial license:** if the AGPL does not fit your use (e.g. you want to ship KoalaSift inside a
+closed product), a commercial license is available on request – open an issue or contact
+[@szillm](https://github.com/szillm) on GitHub.
+
+**Model licenses:** the AI models are not part of this repository or the image and are only
+downloaded when you start them. CLIP ViT-B/32 is MIT licensed. The InsightFace *buffalo_l* models
+are licensed for **non-commercial research purposes only** (the InsightFace code itself is MIT).
+That fits a private photo collection; for commercial use do not download the face model, or obtain
+a license from InsightFace. All third-party components and their licenses are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Trademarks
+
+"Koala", "KoalaSift" and the Koala logo are trademarks of szillm and are **not** covered by the
+AGPL. You may redistribute the unmodified official KoalaSift; forks must use their own name and
+logo. Details: [TRADEMARKS.md](TRADEMARKS.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome – see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). Pull requests need a one-time agreement to the
+[Contributor License Agreement](CLA.md): you keep the copyright of your work and allow the
+maintainer to distribute it under the AGPL and other licenses. Security issues: see
+[SECURITY.md](SECURITY.md).

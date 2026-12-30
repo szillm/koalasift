@@ -1,0 +1,284 @@
+English: [README.md](README.md)
+
+# KoalaSift
+
+[![Lizenz: AGPL-3.0-or-later](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue.svg)](LICENSE)
+
+*Selbst gehostetes Aufräum-Werkzeug für große Fotosammlungen: kaputte Bilder, Dubletten und Überflüssiges finden und sicher aufräumen. Läuft lokal in Docker, ohne Cloud-Dienste.*
+
+**Version 0.8.2 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
+
+![Kaputtes Bild neben der heilen Kopie](docs/screenshots/compare.png)
+
+KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS (Synology, Unraid, …), unter Windows oder macOS, auch auf NTFS-/exFAT-Laufwerken. Ein optionaler Modus räumt das Datenverzeichnis einer Nextcloud direkt auf.
+
+**Es wird nie direkt gelöscht.** Aussortierte Bilder wandern in einen Aufräum-Ordner in ihrer Quelle, `_KoalaSift-Cleanup/<Datum>/<ursprünglicher Pfad>`, und lassen sich jederzeit wiederherstellen. Erst *Endgültig löschen* leert ihn.
+
+## Inhalt
+
+- [Funktionen](#funktionen)
+- [Schnellstart](#schnellstart)
+- [Docker Compose](#docker-compose)
+- [Erste Schritte](#erste-schritte)
+- [Konfiguration](#konfiguration)
+- [Bilderordner und Laufwerke](#bilderordner-und-laufwerke)
+- [Nextcloud](#nextcloud)
+- [Optionale KI-Funktionen](#optionale-ki-funktionen)
+- [Sicherheit](#sicherheit)
+- [Update, Sicherung, Deinstallation](#update-sicherung-deinstallation)
+- [Häufige Fragen](#häufige-fragen)
+- [Lizenz](#lizenz)
+
+Ausführliche Anleitung (NAS, Docker Desktop, Laufwerke, Reverse Proxy, alle Einstellungen): [docs/install.de.md](docs/install.de.md). Begriffe der Oberfläche: [docs/glossary.md](docs/glossary.md).
+
+## Funktionen
+
+- **Ordner:** Ordner per Häkchen für den Scan auswählen, mit der Rolle **Original** oder **Sicherung** versehen oder als **Ausgeschlossen** markieren. Mehrere **Quellen** gleichzeitig (Bilderordner, externe Laufwerke, eine Nextcloud).
+- **Scan nur auf Knopfdruck**, inkrementell: pausieren, abbrechen und fortsetzen (auch nach einem Neustart). Pro Bild: SHA-256, Wahrnehmungs-Hashes, EXIF, Integrität, Schärfe, JPEG-Qualität.
+- **Kaputte Bilder** in zwei Stufen: *kaputt* (abgeschnitten, Null-Bytes, Dekodierfehler, typische Abbruchmuster wie ein grauer Block) und **Verdächtig** (nur optisch auffällig). **Ersetzen** durch eine heile Kopie nur mit Beleg: Der intakte Bildteil wird Kachel für Kachel verglichen; Name oder Datum allein reichen nie.
+- **Dubletten:** exakte und ähnliche Kopien, auch quellenübergreifend. KoalaSift schlägt das **Beste Bild** vor (intakt › Auflösung › Kamera-EXIF › Ordner mit Rolle Original › ältestes Datum). Massenregeln mit Vorschau.
+- **Vorschläge:** Memes, Screenshots, Grüße/Sticker, Fotos von Dokumenten, schlechte Qualität und ein eigener WhatsApp-Bereich – auf Grundlage einer lokalen KI-Einstufung plus Dateiname, EXIF, Schärfe und Helligkeit. Jeder Vorschlag nennt seine Gründe.
+- **Personen** (optional): lokale Gesichtserkennung auf der CPU; Personen benennen, zusammenführen und als wichtig markieren, damit ihre Bilder überall geschützt sind.
+- **Durchklicken:** Bild für Bild mit der Tastatur (`K` = **Bleibt**, `Entf` = **Wird entfernt**). Ein Filmstreifen fasst **Serien** zusammen (kurz nacheinander aufgenommen): „Bestes behalten, Rest entfernen“.
+- **Sammelkorb:** Alle Entscheidungen werden erst gesammelt und nur auf Knopfdruck ausgeführt.
+- Seite **Aufräumen:** alles im Aufräum-Ordner mit Herkunft, Grund, Zeit und Größe; **Wiederherstellen** oder **Endgültig löschen** (doppelte Bestätigung).
+- **Sicherheit:** **Probelauf** als Standard, **Rückgängig** pro Aktion und Stapel, **Protokoll** (JSON/CSV), Hinweis auf ein Backup vor der ersten echten Änderung, Verschieben erhält Eigentümer, Rechte und Änderungszeit. Live Photos: Die passende `.MOV`/`.MP4` wandert immer mit.
+- Oberfläche auf Englisch und Deutsch, umschaltbar auf der Anmeldeseite und in den Einstellungen. Dunkle Oberfläche im Stil von Foto-Apps, mit Zeitleiste, auch für das Handy.
+
+| Übersicht | Ordner | Dubletten | Aufräumen |
+|---|---|---|---|
+| ![Übersicht](docs/screenshots/overview.png) | ![Ordner](docs/screenshots/folder.png) | ![Dubletten](docs/screenshots/duplicates.png) | ![Aufräumen](docs/screenshots/cleanup.png) |
+
+*Die Screenshots zeigen synthetische Testbilder, keine echten Fotos.*
+
+## Schnellstart
+
+Du brauchst Docker (Linux: Docker Engine; Windows/macOS: [Docker Desktop](https://www.docker.com/products/docker-desktop/)). Ein Container genügt:
+
+```bash
+docker run -d --name koalasift -p 8765:8765 \
+  -e PUID=1000 -e PGID=1000 \
+  -v /path/to/your/photos:/photos \
+  -v ./koalasift-data:/data \
+  ghcr.io/szillm/koalasift:latest
+```
+
+- `/path/to/your/photos` ist dein Bilderordner, in `./koalasift-data` legt KoalaSift Index, Vorschaubilder und Einstellungen ab. Ältere Docker-Versionen kennen keine relativen Pfade: dann `$PWD/koalasift-data` verwenden.
+- `PUID`/`PGID`: Benutzer und Gruppe, unter denen KoalaSift läuft und denen neue und verschobene Dateien gehören (unter Linux zeigt `id` deine Werte).
+- `-p 8765:8765` macht KoalaSift im Netz erreichbar. Nur für diesen Rechner: `-p 127.0.0.1:8765:8765`. Niemals ins Internet freigeben (siehe [Sicherheit](#sicherheit)).
+
+Danach `http://<IP>:8765` öffnen und mit den [ersten Schritten](#erste-schritte) weitermachen.
+
+Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.8.2`.
+
+## Docker Compose
+
+```bash
+mkdir koalasift && cd koalasift
+curl -fsSLO https://raw.githubusercontent.com/szillm/koalasift/main/compose.yaml
+curl -fsSL  https://raw.githubusercontent.com/szillm/koalasift/main/.env.example -o .env
+nano .env            # mindestens KS_LIBRARY_HOST_PATH, PUID/PGID, ggf. KS_BIND_IP
+docker compose up -d
+```
+
+Die wichtigsten Werte in der `.env`:
+
+```ini
+KS_LIBRARY_HOST_PATH=/path/to/your/photos   # wird als /photos eingebunden
+PUID=1000
+PGID=1000
+KS_BIND_IP=127.0.0.1    # nur dieser Rechner; Heimnetz: Adresse des Rechners, z. B. 192.168.1.10
+KS_PORT=8765
+```
+
+`compose.yaml` startet einen Container mit Web-App und Scan-Worker. Ein vollständiges Beispiel, das auch für sich allein funktioniert:
+
+```yaml
+services:
+  koalasift:
+    image: ghcr.io/szillm/koalasift:latest
+    env_file: .env
+    restart: unless-stopped
+    init: true
+    volumes:
+      # :ro anhängen für einen schreibgeschützten Bilderordner
+      - ${KS_LIBRARY_HOST_PATH:?set KS_LIBRARY_HOST_PATH in .env}:/photos
+      - ${KS_DATA_HOST_PATH:-./data}:/data
+    ports:
+      - "${KS_BIND_IP:-127.0.0.1}:${KS_PORT:-8765}:8765"
+    mem_limit: ${KS_MEM:-4g}
+    stop_grace_period: 30s
+```
+
+Weitere Compose-Dateien im Repository:
+
+| Datei | Zweck |
+|---|---|
+| `compose.yaml` | Standard: ein Container (`koalasift`) |
+| `compose.split.yaml` | Fortgeschritten: zwei Container, Web-App (`app`) und ein eigener Scan-Worker (`worker`), der die Bilder nur liest, jeweils mit eigenen Grenzen für Speicher und CPU |
+| `compose.drives.yaml` / `compose.split.drives.yaml` | Linux: externe Laufwerke unter `/mnt` und `/media`, auch später eingesteckte |
+| `compose.build.yaml` / `compose.split.build.yaml` | Image aus dem Quellcode bauen statt es zu laden |
+
+Kombiniert werden sie mit `COMPOSE_FILE` in der `.env`, z. B. `COMPOSE_FILE=compose.yaml:compose.drives.yaml` (Windows: `;` statt `:`).
+
+**Windows und macOS mit Docker Desktop:** Quellcode von der [Release-Seite](https://github.com/szillm/koalasift/releases) laden, an einen festen Ort entpacken und `start-koalasift.bat` (Windows) bzw. `start-koalasift.command` (macOS) doppelklicken. Beim ersten Start legt das Skript die `.env` an und öffnet sie, damit du deinen Bilderordner einträgst. Beenden mit `stop-koalasift.bat` / `stop-koalasift.command`. Details, NAS-Systeme (Synology, Unraid) und mehr: [docs/install.de.md](docs/install.de.md).
+
+## Erste Schritte
+
+<img src="docs/screenshots/wizard.png" alt="Der Einrichtungsassistent schlägt den eingebundenen Bilderordner als erste Quelle vor" width="640">
+
+1. **Ersteinrichtung:** `http://<IP>:8765` öffnen und Benutzer und Passwort anlegen (mindestens 10 Zeichen). Gespeichert wird nur ein argon2-Hash. Solange es keinen Benutzer gibt, kann jeder, der KoalaSift erreicht, diese Seite öffnen – richte ihn deshalb gleich nach dem ersten Start ein.
+2. **Einrichtungsassistent:** Er erklärt den Ablauf und schlägt `/photos` (deinen eingebundenen Bilderordner) als erste **Quelle** vor. Wähle die Rolle (**Original** für die Hauptsammlung, **Sicherung** für Kopien) und ob KoalaSift dort schreiben darf. Außerdem erklärt er den **Probelauf**.
+3. **Ordner → Ordner einlesen:** listet den Ordnerbaum schnell auf (noch ohne Bildanalyse).
+4. **Ordner auswählen** per Häkchen und den **Scan** starten. Die Übersicht zeigt Fortschritt und geschätzte Dauer.
+5. **Kaputte Bilder**, **Dubletten** und **Vorschläge** prüfen oder **Durchklicken**. Die Entscheidungen landen im **Sammelkorb**; beim Ausführen wandern die Bilder in den Aufräum-Ordner.
+6. Der **Probelauf** ist eingeschaltet: Jede Aktion zeigt nur, was passieren würde. Schalte ihn in den **Einstellungen** aus, wenn du so weit bist; vor der ersten echten Änderung fragt KoalaSift nach einem Backup.
+7. Auf der Seite **Aufräumen** kannst du Bilder **Wiederherstellen** oder **Endgültig löschen**, wenn du sicher bist.
+
+Nichts läuft automatisch: KoalaSift scannt und ändert Dateien nur, wenn du es startest.
+
+## Konfiguration
+
+Einstellungen sind Umgebungsvariablen (`-e` bei `docker run`, `.env` bei Compose). Feineinstellungen wie Probelauf, parallele Worker und Schwellen liegen in der Oberfläche unter **Einstellungen**.
+
+| Variable | Bedeutung |
+|---|---|
+| `PUID`, `PGID` | Benutzer- und Gruppen-ID, unter der KoalaSift läuft; Eigentümer neuer und verschobener Dateien in Ordner-Quellen (wie bei linuxserver.io-Images). Leer: Eigentümer des Bilderordners |
+| `TZ` | Zeitzone, z. B. `Europe/Berlin` |
+| `KS_DEFAULT_LANGUAGE` | `en` oder `de`. Ohne: Browsersprache, sonst Englisch. Jeder Benutzer kann auf der Anmeldeseite und in den Einstellungen zwischen EN und DE wechseln |
+| `KS_ALLOWED_ROOTS` | Pfade im Container, unter denen Quellen angelegt werden dürfen, durch Komma getrennt. Der Bilderordner (`/photos`) ist immer erlaubt, Systemordner nie |
+| `KS_MODE` | `all` (Standard: Web-App und Worker in einem Container), `app` oder `worker` (für `compose.split.yaml`) |
+| `KS_TRUSTED_PROXIES` | IPs von Reverse-Proxys, deren `X-Forwarded-*`-Headern vertraut wird (leer: aus) |
+| `KS_SESSION_HOURS` | Dauer einer Anmeldung in Stunden (Standard 168 = 7 Tage) |
+| `KS_LIBRARY_HOST_PATH`, `KS_DATA_HOST_PATH` | Compose: Bilderordner und Datenordner auf dem Rechner (Datenordner standardmäßig `./data`) |
+| `KS_BIND_IP`, `KS_PORT` | Compose: Adresse und Port der Oberfläche (Standard `127.0.0.1:8765`) |
+| `KS_MEM` | Compose: Speichergrenze (Standard `4g`); `compose.split.yaml`: `KS_APP_MEM`, `KS_APP_CPUS`, `KS_WORKER_MEM`, `KS_WORKER_CPUS` |
+| `KS_OCC_TEMPLATE`, `KS_OCC_SSH_*` | Nur für [Nextcloud](#nextcloud)-Quellen |
+
+Alle Variablen, auch selten gebrauchte: [docs/install.de.md#alle-einstellungen](docs/install.de.md#alle-einstellungen).
+
+## Bilderordner und Laufwerke
+
+- **Der erste Ordner** ist der, den du als `/photos` einbindest. Weitere Ordner und Laufwerke kommen in der Oberfläche dazu: **Ordner → Quellen → Quelle hinzufügen** (Name, Ordner-Browser, Typ *Ordner* oder *Nextcloud*, Standardrolle, Schreibrecht). Sie müssen unter einem Bereich aus `KS_ALLOWED_ROOTS` liegen, also vorher in den Container eingebunden werden, z. B. `-v /path/to/archive:/archive -e KS_ALLOWED_ROOTS=/photos,/archive`.
+- **Externe USB-Laufwerke (Linux):** `compose.drives.yaml` dazunehmen. Es bindet `/mnt` und `/media` des Rechners mit `rslave` ein, sodass auch nach dem Start eingesteckte Laufwerke sichtbar werden.
+- **NAS:** Synology `/volume1/photo`, Unraid `/mnt/user/Photos` – siehe [docs/install.de.md](docs/install.de.md#nas-systeme).
+- **Schreibgeschützt:** mit `:ro` einbinden und das Schreibrecht der Quelle ausschalten. KoalaSift analysiert sie dann nur.
+- **Offline:** Ist ein Laufwerk abgesteckt, erscheint seine Quelle als **Offline**. Index und Entscheidungen bleiben, Aktionen sind gesperrt, Scans überspringen sie. Kommt es zurück – auch unter einem anderen Pfad –, erkennt KoalaSift es an der kleinen Datei `.koalasift-id` (beschreibbare Ordner-Quellen) oder an der Kennung des Dateisystems.
+- **Aufräum-Ordner:** Jede Quelle hat ihren eigenen `_KoalaSift-Cleanup` auf demselben Laufwerk, Aussortieren ist also ein schnelles Umbenennen. Ersetzen mit einer Kopie von einem anderen Laufwerk kopiert die Datei; das kaputte Original wandert in den Aufräum-Ordner seiner eigenen Quelle.
+
+## Nextcloud
+
+Nur nötig, wenn du das **Datenverzeichnis einer Nextcloud direkt** aufräumen willst (den Ordner mit `<benutzer>/files/…`). Für normale Ordner, die Nextcloud nicht verwaltet, nimmst du den normalen Typ Ordner.
+
+1. Das Nextcloud-Datenverzeichnis einbinden, z. B. `-v /mnt/ncdata:/photos` (oder `KS_LIBRARY_HOST_PATH=/mnt/ncdata`).
+2. Eine Quelle vom Typ **Nextcloud** anlegen und den Nextcloud-Benutzer wählen (eine Quelle pro Benutzer). Der Aufräum-Ordner ist dann `<benutzer>/files/_KoalaSift-Cleanup`.
+3. Neue Ordner und Ersatzkopien bekommen den Eigentümer der Nextcloud-Dateien (normalerweise `www-data`, 33:0). Dafür muss der Container als root starten (Standard – kein `user:` setzen); danach gibt KoalaSift root ab und behält nur das Recht, Eigentümer zu setzen.
+4. Nextcloud bemerkt Änderungen in seinem Datenverzeichnis erst nach einem Datei-Scan. Die Seite **Aufräumen** zeigt den passenden `occ files:scan`-Befehl zum Kopieren (Vorlage: `KS_OCC_TEMPLATE`, Standard für Nextcloud AIO mit dem Container `nextcloud-aio-nextcloud`). Optional führt KoalaSift ihn per SSH aus (`KS_OCC_SSH_ENABLED`, `KS_OCC_SSH_TARGET`).
+
+Beim Verschieben auf Dateiebene vergibt Nextcloud neue Datei-IDs: Freigaben, Tags und Kommentare verschobener Dateien gehen verloren. Ohne Nextcloud-Quelle erscheint nichts davon. Details: [docs/install.de.md#nextcloud](docs/install.de.md#nextcloud).
+
+## Optionale KI-Funktionen
+
+Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung (Knopf auf der jeweiligen Seite) nach `/data/models` geladen und lassen sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Alles andere funktioniert ohne sie.
+
+| Funktion | Modell | Größe | Lizenz |
+|---|---|---|---|
+| Vorschläge | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova | ca. 150 MB | MIT ([Model Card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
+| Personen | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
+
+Die gesamte Analyse läuft lokal auf der CPU; keine Bilder verlassen deinen Rechner.
+
+## Sicherheit
+
+**KoalaSift ist für den eigenen Rechner bzw. das lokale Netz gedacht. Niemals ins Internet freigeben.** Wer angemeldet ist, kann Fotos verschieben, ersetzen und endgültig löschen.
+
+- Nur im LAN nutzen, oder von außen über ein VPN (z. B. WireGuard) bzw. einen Reverse Proxy mit Zugriffsbeschränkung (z. B. Traefik mit IP-Freigabeliste, oder Authentik). Die IP des Proxys in `KS_TRUSTED_PROXIES` eintragen.
+- Anmeldung mit argon2-Passwort-Hash und signiertem Sitzungs-Cookie (HttpOnly, SameSite=Strict, über HTTPS zusätzlich Secure); nach 10 Fehlversuchen pro IP (30 insgesamt) innerhalb von 5 Minuten ist die Anmeldung für den Rest der 5 Minuten gesperrt.
+- Der Container startet nur als root, um den Datenordner vorzubereiten, und wechselt dann zu `PUID`/`PGID`. Die Web-App behält nur die Datei-Rechte `CHOWN`, `FOWNER` und `DAC_OVERRIDE` (nötig für Quellen mit verschiedenen Eigentümern, z. B. Nextcloud oder eine USB-Platte), der Scan-Worker nur `DAC_OVERRIDE`. Eine Schreibsperre im Code erlaubt Änderungen nur in beschreibbaren Quellen, in ausgewählten und gescannten Ordnern und im Aufräum-Ordner; nie über Symlinks.
+- Es werden keine Schriften oder Skripte von externen Servern geladen.
+
+## Update, Sicherung, Deinstallation
+
+**Update:**
+
+```bash
+# docker run: Image laden, dann Container entfernen und mit demselben Befehl wie vorher neu anlegen
+docker pull ghcr.io/szillm/koalasift:latest
+docker rm -f koalasift
+# Compose:
+docker compose pull && docker compose up -d
+```
+
+**Sicherung:** `data/state` enthält Entscheidungen, Quellen, Anmeldung und das Aktionsprotokoll – bitte sichern. `index`, `thumbs`, `previews`, `models` und `cache` lassen sich neu erzeugen.
+
+**Passwort vergessen:**
+
+```bash
+docker exec -it koalasift python -m koalasift.auth reset-password     # docker run
+docker compose exec koalasift python -m koalasift.auth reset-password # Compose (Split: app)
+```
+
+`remove-user` statt `reset-password` löscht den Benutzer; dann erscheint wieder die Einrichtungsseite.
+
+**Deinstallation:** Zuerst die Aufräum-Ordner leeren (**Aufräumen → Endgültig löschen**) oder zurückholen, was du behalten willst – sie bleiben sonst in deinen Bilderordnern. Dann Container (`docker rm -f koalasift` bzw. `docker compose down`), Image (`docker rmi ghcr.io/szillm/koalasift:latest`) und Datenordner entfernen. KoalaSift legt nichts außerhalb seines Datenordners und deiner Quellen an.
+
+**Umstieg von einer Version mit `_Aufräumen`:** Ältere Versionen nannten den Aufräum-Ordner `_Aufräumen`. Er wird weiter erkannt und benutzt. Zum Umbenennen überall (samt aller gespeicherten Pfade) zeigt `docker exec -it koalasift python -m koalasift.cleanup_migrate` den Plan; mit `--apply` wird umbenannt (während kein Scan läuft).
+
+## Häufige Fragen
+
+**Ein Ordner fehlt im Ordnerbaum.** Meist fehlen Rechte, z. B. bei Ordnern, die aus einem Backup als root wiederhergestellt wurden. KoalaSift zeigt auf der Übersicht und der Ordner-Seite eine Warnung mit Pfad, Besitzer, Rechten und Grund, dazu einen `chown`-Befehl zum Kopieren. Führe ihn auf dem Rechner aus und wiederhole **Ordner einlesen**. KoalaSift ändert Rechte nie selbst.
+
+**Der Scan ist langsam.** Der erste Scan liest jedes Bild vollständig (Hashes, Integrität). Er läuft im Hintergrund, lässt sich pausieren und fortsetzen, und spätere Scans sehen sich nur neue oder geänderte Dateien an. Die Schätzung auf der Übersicht beruht auf dem Tempo des letzten Scans. Parallele Worker und eine Lesegrenze stehen in den **Einstellungen**.
+
+**Warum passiert nichts, wenn ich Bilder aussortiere?** Der **Probelauf** ist standardmäßig an. Schalte ihn in den **Einstellungen** aus.
+
+**Wohin kommen aussortierte Bilder?** Nach `_KoalaSift-Cleanup/<Datum>/<ursprünglicher Pfad>` oben in ihrer Quelle. Gelöscht wird erst mit **Endgültig löschen**.
+
+**Wie hole ich ein Bild zurück?** Auf der Seite **Aufräumen** (**Wiederherstellen**) oder mit **Rückgängig** im **Protokoll**. Du kannst die Datei auch von Hand zurückschieben.
+
+**Werden Dubletten quellenübergreifend gefunden?** Ja. Dubletten und Ersatz für kaputte Bilder werden über alle Quellen gefunden; der Filter oben schränkt jede Ansicht auf eine Quelle ein.
+
+**Was ist mit Live Photos?** Eine `.MOV`/`.MP4` mit demselben Namen wie das Bild wandert immer mit.
+
+**Welche Formate werden unterstützt?** JPEG, PNG, HEIC/HEIF, WebP und GIF. Videos werden nicht analysiert.
+
+**Kann ich mehrere Instanzen betreiben?** Ja: je ein Ordner (oder eine env-Datei) mit eigenem `COMPOSE_PROJECT_NAME`, `KS_PORT` und `KS_DATA_HOST_PATH`.
+
+## Lizenz
+
+KoalaSift ist freie Software unter der **GNU Affero General Public License v3.0 oder später**
+(AGPL-3.0-or-later), siehe [LICENSE](LICENSE) und [NOTICE](NOTICE). Einfach gesagt:
+
+- Du darfst KoalaSift kostenlos nutzen, privat und kommerziell, den Code ansehen, ändern und
+  weitergeben.
+- Wer KoalaSift oder eine veränderte Fassung weitergibt oder eine veränderte Fassung anderen über
+  ein Netzwerk zur Verfügung stellt (z. B. als gehosteten Dienst), muss ihnen den vollständigen
+  Quellcode unter derselben Lizenz zugänglich machen. Jede Seite verlinkt den Quellcode
+  („Quellcode“ in der Seitenleiste und unter **Einstellungen → Über KoalaSift**); eine veränderte
+  Fassung setzt `KS_SOURCE_URL` auf ihren eigenen Quellcode.
+- Es gibt keine Gewährleistung.
+
+**Kommerzielle Lizenz:** Wenn die AGPL nicht zu deinem Einsatz passt (z. B. KoalaSift als Teil
+eines geschlossenen Produkts), gibt es auf Anfrage eine kommerzielle Lizenz – per Issue oder über
+das GitHub-Profil von [@szillm](https://github.com/szillm).
+
+**Modell-Lizenzen:** Die KI-Modelle sind weder im Repository noch im Image enthalten und werden
+erst geladen, wenn du sie startest. CLIP ViT-B/32 steht unter MIT. Die InsightFace-Modelle
+*buffalo_l* sind **nur für nicht-kommerzielle Forschungszwecke** lizenziert (der InsightFace-Code
+selbst ist MIT). Für eine private Fotosammlung passt das; wer KoalaSift kommerziell einsetzt, lädt
+das Gesichtsmodell nicht oder braucht eine Lizenz von InsightFace. Alle Komponenten von
+Drittanbietern und ihre Lizenzen stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Marken
+
+„Koala“, „KoalaSift“ und das Koala-Logo sind Marken von szillm und fallen **nicht** unter die AGPL.
+Das unveränderte offizielle KoalaSift darf weitergegeben werden; Forks verwenden einen eigenen
+Namen und ein eigenes Logo. Details: [TRADEMARKS.md](TRADEMARKS.md).
+
+## Mitmachen
+
+Fehlermeldungen, Ideen und Pull Requests sind willkommen – siehe [CONTRIBUTING.md](CONTRIBUTING.md)
+und den [Verhaltenskodex](CODE_OF_CONDUCT.md) (beide englisch). Für Pull Requests ist einmalig die
+Zustimmung zur [Beitragsvereinbarung (CLA)](CLA.md) nötig: Du behältst das Urheberrecht an deinem
+Beitrag und erlaubst dem Maintainer, ihn unter der AGPL und unter anderen Lizenzen zu verbreiten.
+Sicherheitslücken: siehe [SECURITY.md](SECURITY.md).

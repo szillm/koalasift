@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# On every push and pull request: secrets (gitleaks, whole history) and patterns that must
+# never be published (private IP addresses, e-mail addresses, absolute home paths,
+# unexpected binary files - see scripts/check_patterns.py), plus the translation tests.
+name: check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
+            detect --source /repo --redact --no-banner
+
+      - name: Patterns (IP addresses, e-mail, home paths, binaries)
+        run: python3 scripts/check_patterns.py
+
+      - name: Translations (same keys in English and German)
+        run: python3 tests/test_i18n.py

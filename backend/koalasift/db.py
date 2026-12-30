@@ -1,0 +1,356 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+"""SQLite access.
+
+Two database files:
+  * index/index.db  - derived data (scan results, hashes, jobs). Can be rebuilt.
+  * state/state.db  - user decisions (folder selection, roles, flags, action log).
+                      Must be kept / backed up.
+Every connection opens index.db and attaches state.db as schema ``st``.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+from contextlib import contextmanager
+from typing import Any, Iterator
+
+from .config import DEFAULT_PREFS, settings
+
+INDEX_SCHEMA = """
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY,
+    path TEXT NOT NULL UNIQUE,          -- relative to library root
+    folder TEXT NOT NULL,               -- dirname(path)
+    name TEXT NOT NULL,
+    ext TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mtime REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'present',   -- present | missing | moved
+    scanned_at REAL,
+    sha256 TEXT,
+    format TEXT,
+    width INTEGER, height INTEGER,
+    phash INTEGER, dhash INTEGER,       -- 64 bit, signed storage
+    rh25 INTEGER, rh50 INTEGER, rh75 INTEGER,  -- dHash of top 25/50/75 % (file orientation)
+    make TEXT, model TEXT, taken_at TEXT, software TEXT,
+    has_gps INTEGER, orientation INTEGER,
+    integrity TEXT,                     -- ok | truncated | decode_error | corrupt_data | gray_area | zero_padded
+    severity TEXT,                      -- certain | suspect | NULL (ok)
+    analysis_ver INTEGER,               -- version of the integrity checks (integrity.ANALYSIS_VER)
+    integrity_detail TEXT,
+    gray_fraction REAL, intact_fraction REAL,
+    sharpness REAL, jpeg_quality INTEGER, bpp REAL,
+    companion TEXT,                     -- live photo partner file name (same folder)
+    thumb TEXT,
+    sim_at REAL,                        -- similarity pairs computed
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS files_folder ON files(folder);
+CREATE INDEX IF NOT EXISTS files_sha ON files(sha256);
+CREATE INDEX IF NOT EXISTS files_integrity ON files(integrity);
+CREATE INDEX IF NOT EXISTS files_taken ON files(taken_at);
+
+CREATE TABLE IF NOT EXISTS sim_pairs (
+    a INTEGER NOT NULL, b INTEGER NOT NULL,
+    pdist INTEGER NOT NULL, ddist INTEGER NOT NULL,
+    PRIMARY KEY (a, b)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS sim_pairs_b ON sim_pairs(b);
+
+-- visual similarity of a broken image's intact part with a replacement candidate
+CREATE TABLE IF NOT EXISTS cand_sim (
+    a TEXT NOT NULL, b TEXT NOT NULL,   -- sha256 of broken file / candidate
+    k TEXT NOT NULL,                    -- region key (intact fraction + orientation)
+    sim REAL,                           -- 0..1, NULL = not verifiable
+    how TEXT,                           -- image | bytes
+    PRIMARY KEY (a, b, k)
+) WITHOUT ROWID;
+
+-- broken images already searched visually for a replacement (sha256 + region key)
+CREATE TABLE IF NOT EXISTS repl_search (
+    sha TEXT NOT NULL, k TEXT NOT NULL, at REAL,
+    PRIMARY KEY (sha, k)
+) WITHOUT ROWID;
+
+-- faces (module D); keyed by file content so copies share them
+CREATE TABLE IF NOT EXISTS faces (
+    id INTEGER PRIMARY KEY,
+    sha TEXT NOT NULL, idx INTEGER NOT NULL,
+    x REAL, y REAL, w REAL, h REAL,     -- normalised box, display orientation
+    score REAL,
+    emb BLOB,                           -- 512 x float16 ArcFace embedding
+    thumb TEXT,
+    UNIQUE (sha, idx)
+);
+CREATE TABLE IF NOT EXISTS face_scan (
+    sha TEXT PRIMARY KEY, n INTEGER, ver INTEGER, at REAL, error TEXT
+) WITHOUT ROWID;
+
+-- CLIP classification (module C), keyed by file content
+CREATE TABLE IF NOT EXISTS ai_scan (
+    sha TEXT PRIMARY KEY, ver INTEGER, at REAL,
+    emb BLOB,                           -- 512 x float16 CLIP image embedding
+    luma REAL, dark REAL, bright REAL,  -- brightness statistics of the thumbnail
+    error TEXT
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS ai_text (prompt TEXT PRIMARY KEY, emb BLOB) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS folder_stats (
+    path TEXT PRIMARY KEY,
+    parent TEXT,
+    name TEXT,
+    depth INTEGER,
+    n_direct INTEGER, bytes_direct INTEGER,
+    n_total INTEGER, bytes_total INTEGER,
+    n_subdirs INTEGER,
+    listed_at REAL
+);
+CREATE INDEX IF NOT EXISTS folder_stats_parent ON folder_stats(parent);
+
+CREATE TABLE IF NOT EXISTS scope (
+    folder TEXT PRIMARY KEY,
+    included INTEGER NOT NULL,
+    role TEXT
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,                 -- list | scan
+    status TEXT NOT NULL,               -- queued | running | paused | interrupted | cancelled | done | error
+    phase TEXT,
+    params TEXT,
+    total INTEGER DEFAULT 0, done INTEGER DEFAULT 0, errors INTEGER DEFAULT 0,
+    bytes_total INTEGER DEFAULT 0, bytes_done INTEGER DEFAULT 0,
+    rate REAL DEFAULT 0,
+    message TEXT,
+    created_at REAL, started_at REAL, updated_at REAL, finished_at REAL,
+    control TEXT                        -- requested by UI: pause | resume | cancel
+);
+"""
+
+STATE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS st.folders (
+    path TEXT PRIMARY KEY,
+    mode TEXT,                          -- include | exclude | NULL (inherit)
+    role TEXT                           -- original | backup | NULL (inherit)
+);
+CREATE TABLE IF NOT EXISTS st.prefs (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS st.file_flags (
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    flag TEXT NOT NULL,                 -- broken_ok | reviewed | keep (never suggest as worthless)
+    at REAL NOT NULL,
+    PRIMARY KEY (path, flag)
+);
+CREATE TABLE IF NOT EXISTS st.dry_plans (     -- moves a dry run would do (page "Cleanup")
+    src TEXT PRIMARY KEY,
+    ts REAL NOT NULL,
+    dst TEXT,
+    kind TEXT NOT NULL,                 -- move | replace
+    source TEXT,
+    reason TEXT,
+    file_id INTEGER,
+    copy_from TEXT,
+    size INTEGER
+);
+CREATE TABLE IF NOT EXISTS st.notices (       -- every UI note (toast), for the log
+    id INTEGER PRIMARY KEY,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sub TEXT,
+    grp TEXT,
+    count INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS st.flag_backup (   -- flags removed by a review reset (for undo)
+    action_id INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    flag TEXT NOT NULL,
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS st.flag_backup_action ON flag_backup(action_id);
+CREATE TABLE IF NOT EXISTS st.batches (
+    id INTEGER PRIMARY KEY,
+    ts REAL NOT NULL,
+    label TEXT,
+    kind TEXT
+);
+CREATE TABLE IF NOT EXISTS st.actions (
+    id INTEGER PRIMARY KEY,
+    batch_id INTEGER,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL,                 -- move | replace | undo | purge
+    src TEXT, dst TEXT,
+    reason TEXT,
+    extra TEXT,
+    status TEXT NOT NULL,               -- planned | done | failed | undone
+    undo_of INTEGER,
+    error TEXT
+);
+CREATE INDEX IF NOT EXISTS st.actions_batch ON actions(batch_id);
+CREATE TABLE IF NOT EXISTS st.persons (
+    id INTEGER PRIMARY KEY,
+    name TEXT,
+    mark TEXT NOT NULL DEFAULT 'neutral',   -- keep | unimportant | neutral
+    cover TEXT,                             -- face key (sha:idx) shown as picture
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS st.face_person (
+    face TEXT PRIMARY KEY,                  -- sha:idx
+    person_id INTEGER,
+    how TEXT NOT NULL,                      -- auto | manual | rejected
+    at REAL
+);
+CREATE INDEX IF NOT EXISTS st.face_person_pid ON face_person(person_id);
+CREATE TABLE IF NOT EXISTS st.review_bin (
+    path TEXT PRIMARY KEY,                  -- click-through decision, collected (not carried out)
+    sha256 TEXT NOT NULL,
+    bin TEXT NOT NULL,                      -- remove | keep
+    at REAL NOT NULL,
+    source TEXT,                            -- review | suggestion | person
+    note TEXT                               -- e.g. why it was put into "keep" automatically
+);
+CREATE TABLE IF NOT EXISTS st.sources (        -- image sources (libraries), see sources.py
+    id INTEGER PRIMARY KEY,
+    prefix TEXT NOT NULL UNIQUE,            -- start of every stored path of this source
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,                     -- nextcloud | folder
+    path TEXT NOT NULL,                     -- chosen folder in the container (Nextcloud: data folder)
+    nc_user TEXT,
+    role TEXT NOT NULL DEFAULT 'original',  -- default role of its folders
+    writable INTEGER NOT NULL DEFAULT 1,
+    uid TEXT,                               -- content of .koalasift-id (recognition), or ''
+    fsid TEXT,                              -- file system id of the drive (recognition fallback)
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS st.access_issues (  -- folders/files with missing rights, see access.py
+    path TEXT NOT NULL,                     -- folder (kind dir/files) or the unreadable entry
+    origin TEXT NOT NULL,                   -- list | scan (job that found it)
+    kind TEXT NOT NULL,                     -- dir: the folder itself | files: image files in it
+    skipped INTEGER NOT NULL,               -- 1: KoalaSift could not read it (left out)
+    n INTEGER NOT NULL DEFAULT 0,           -- images below the folder / affected files
+    uid INTEGER, gid INTEGER, mode INTEGER,
+    reason TEXT NOT NULL,
+    found_at REAL NOT NULL,
+    PRIMARY KEY (path, origin)
+);
+CREATE TABLE IF NOT EXISTS st.occ_pending (
+    path TEXT PRIMARY KEY,
+    added_at REAL NOT NULL
+);
+"""
+
+# columns added after the first release: (schema, table, column, type)
+MIGRATIONS = [
+    ("main", "files", "severity", "TEXT"),
+    ("main", "files", "analysis_ver", "INTEGER"),
+    ("main", "cand_sim", "how", "TEXT"),
+    ("st", "review_bin", "source", "TEXT"),
+    ("st", "review_bin", "note", "TEXT"),
+]
+
+
+def _migrate(con: sqlite3.Connection) -> None:
+    for schema, table, col, typ in MIGRATIONS:
+        have = {r[1] for r in con.execute(f"PRAGMA {schema}.table_info({table})")}
+        if col not in have:
+            con.execute(f"ALTER TABLE {schema}.{table} ADD COLUMN {col} {typ}")
+
+
+_init_lock = threading.Lock()
+_initialized = False
+
+
+def _open() -> sqlite3.Connection:
+    settings.index_dir.mkdir(parents=True, exist_ok=True)
+    settings.state_dir.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(
+        settings.index_dir / "index.db", timeout=60, isolation_level=None, check_same_thread=False
+    )
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout=60000")
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA synchronous=NORMAL")
+    con.execute("ATTACH DATABASE ? AS st", (str(settings.state_dir / "state.db"),))
+    con.execute("PRAGMA st.journal_mode=WAL")
+    con.execute("PRAGMA st.synchronous=FULL")
+    return con
+
+
+def init_db() -> None:
+    global _initialized
+    with _init_lock:
+        if _initialized:
+            return
+        con = _open()
+        con.executescript(INDEX_SCHEMA)
+        con.executescript(STATE_SCHEMA)
+        _migrate(con)
+        con.close()
+        _initialized = True
+
+
+_local = threading.local()
+
+
+def get_con() -> sqlite3.Connection:
+    """Thread-local connection (FastAPI runs sync endpoints in a thread pool)."""
+    init_db()
+    con = getattr(_local, "con", None)
+    if con is None:
+        con = _open()
+        _local.con = con
+    return con
+
+
+@contextmanager
+def tx(con: sqlite3.Connection | None = None) -> Iterator[sqlite3.Connection]:
+    con = con or get_con()
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield con
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    else:
+        con.execute("COMMIT")
+
+
+# ---------------------------------------------------------------- prefs
+def get_prefs(con: sqlite3.Connection | None = None) -> dict[str, Any]:
+    con = con or get_con()
+    prefs = dict(DEFAULT_PREFS)
+    for row in con.execute("SELECT key, value FROM st.prefs"):
+        try:
+            prefs[row["key"]] = json.loads(row["value"])
+        except json.JSONDecodeError:
+            pass
+    return prefs
+
+
+def set_prefs(values: dict[str, Any], con: sqlite3.Connection | None = None) -> dict[str, Any]:
+    con = con or get_con()
+    with tx(con):
+        for k, v in values.items():
+            if k not in DEFAULT_PREFS:
+                continue
+            con.execute(
+                "INSERT INTO st.prefs(key, value) VALUES(?, ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (k, json.dumps(v)),
+            )
+    return get_prefs(con)
+
+
+def u64_to_i64(v: int) -> int:
+    return v - (1 << 64) if v >= (1 << 63) else v
+
+
+def i64_to_u64(v: int) -> int:
+    return v + (1 << 64) if v < 0 else v

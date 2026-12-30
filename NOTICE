@@ -1,0 +1,21 @@
+KoalaSift
+Copyright (c) 2026 szillm
+
+KoalaSift is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License as published by the Free Software Foundation, either
+version 3 of the License, or (at your option) any later version (AGPL-3.0-or-later).
+See the file LICENSE for the full license text.
+
+KoalaSift is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+Source code: https://github.com/szillm/koalasift
+
+Trademarks: the names "Koala" and "KoalaSift" and the Koala logo are trademarks of szillm
+and are not licensed under the AGPL. See TRADEMARKS.md.
+
+Third-party components keep their own licenses. See THIRD_PARTY_NOTICES.md.
+The optional AI models (InsightFace "buffalo_l", CLIP ViT-B/32) are not part of KoalaSift and
+are downloaded only when the user starts the corresponding feature.
+
+Contributions are accepted under the Contributor License Agreement in CLA.md.

@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# KoalaSift - advanced setup with two containers: web app and a separate scan worker that
+# only reads the pictures (own memory/CPU limits). Use instead of compose.yaml:
+#   COMPOSE_FILE=compose.split.yaml            (with compose.split.build.yaml / compose.split.drives.yaml)
+# All runtime data lives in ./data (KS_DATA_HOST_PATH), no named volumes.
+# Project name comes from COMPOSE_PROJECT_NAME in .env (default: folder name).
+# Several instances side by side: one folder (or env file) each, with its own
+# COMPOSE_PROJECT_NAME, KS_PORT and KS_DATA_HOST_PATH.
+# To build the image yourself instead of pulling it, see compose.split.build.yaml.
+
+x-common: &common
+  image: ${KS_IMAGE:-ghcr.io/szillm/koalasift}:${KS_IMAGE_TAG:-latest}
+  env_file: ${KS_ENV_FILE:-.env}
+  restart: unless-stopped
+  init: true
+  labels:
+    org.koalasift.project: koalasift
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  app:
+    <<: *common
+    environment:
+      KS_MODE: app
+      KS_READ_ONLY: "false"
+      KS_DATA_DIR: /data
+      KS_LIBRARY_ROOT: /library
+    volumes:
+      # read/write: only used for user-triggered actions (guarded in code)
+      - ${KS_LIBRARY_HOST_PATH:?set KS_LIBRARY_HOST_PATH in .env}:/library
+      - ${KS_DATA_HOST_PATH:-./data}:/data
+    ports:
+      - "${KS_BIND_IP:-127.0.0.1}:${KS_PORT:-8765}:8765"
+    mem_limit: ${KS_APP_MEM:-1g}
+    cpus: ${KS_APP_CPUS:-1}
+
+  worker:
+    <<: *common
+    environment:
+      KS_MODE: worker
+      KS_READ_ONLY: "true"
+      KS_DATA_DIR: /data
+      KS_LIBRARY_ROOT: /library
+    volumes:
+      - ${KS_LIBRARY_HOST_PATH:?set KS_LIBRARY_HOST_PATH in .env}:/library:ro
+      - ${KS_DATA_HOST_PATH:-./data}:/data
+    mem_limit: ${KS_WORKER_MEM:-3g}
+    cpus: ${KS_WORKER_CPUS:-4}
+    stop_grace_period: 30s

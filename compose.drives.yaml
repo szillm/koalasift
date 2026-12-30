@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# Optional (Linux): external drives and further folders as sources.
+# Mounts /mnt and /media of the host with "rslave" propagation, so drives that are plugged in
+# (or mounted) after the start become visible in the container, and allows them as areas for
+# sources. Enable in .env, together with the other compose files you use:
+#   COMPOSE_FILE=compose.yaml:compose.drives.yaml
+#   KS_ALLOWED_ROOTS=/photos,/mnt,/media
+# Further areas: add a volume below and append its container path to KS_ALLOWED_ROOTS.
+# Never system folders; KoalaSift refuses /, /etc, /usr, /data and the like.
+services:
+  koalasift:
+    environment:
+      KS_ALLOWED_ROOTS: ${KS_ALLOWED_ROOTS:-/photos,/mnt,/media}
+    volumes:
+      - type: bind
+        source: ${KS_MNT_HOST_PATH:-/mnt}
+        target: /mnt
+        bind: { propagation: rslave, create_host_path: false }
+      - type: bind
+        source: ${KS_MEDIA_HOST_PATH:-/media}
+        target: /media
+        bind: { propagation: rslave, create_host_path: false }

@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# Build the image from this source folder instead of pulling it from ghcr.io:
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+# or put COMPOSE_FILE=compose.yaml:compose.build.yaml (Windows: ; instead of :)
+# together with KS_IMAGE=koalasift and KS_IMAGE_TAG=local into .env.
+services:
+  koalasift:
+    build: .

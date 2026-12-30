@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# For every version tag (v0.8.0, v0.8.1, ...):
+#   1. checks that the tag matches the file VERSION (single source of the version number),
+#   2. builds the Docker image for linux/amd64 and linux/arm64 and pushes it to
+#      ghcr.io/<owner>/koalasift with the tags <version> and latest,
+#   3. creates a GitHub release with the matching section of CHANGELOG.md
+#      (versions below 1.0.0 are marked as pre-release / beta).
+# Uses only the built-in GITHUB_TOKEN.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check tag against VERSION
+        id: ver
+        run: |
+          v="$(tr -d ' \r\n' < VERSION)"
+          if [ "${GITHUB_REF_NAME}" != "v$v" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match VERSION ($v)"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/koalasift" >> "$GITHUB_OUTPUT"
+          case "$v" in 0.*) echo "pre=--prerelease" >> "$GITHUB_OUTPUT" ;; *) echo "pre=" >> "$GITHUB_OUTPUT" ;; esac
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          sh scripts/changelog_section.sh "${{ steps.ver.outputs.version }}" > notes.md
+          cat notes.md
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ steps.ver.outputs.image }}:${{ steps.ver.outputs.version }}
+            ${{ steps.ver.outputs.image }}:latest
+          labels: |
+            org.opencontainers.image.title=KoalaSift
+            org.opencontainers.image.description=Self-hosted cleanup of photo folders: broken images, duplicates, clutter
+            org.opencontainers.image.version=${{ steps.ver.outputs.version }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=AGPL-3.0-or-later
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --verify-tag ${{ steps.ver.outputs.pre }} \
+            --title "KoalaSift ${{ steps.ver.outputs.version }}" --notes-file notes.md

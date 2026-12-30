@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# KoalaSift - simple setup: one container (web app + scan worker), one picture folder.
+#   1. copy .env.example to .env and set KS_LIBRARY_HOST_PATH (your picture folder)
+#   2. docker compose up -d
+#   3. open http://<this computer>:8765 and follow the setup
+# All runtime data lives in ./data (KS_DATA_HOST_PATH), no named volumes.
+# Advanced: two containers (separate worker, own resource limits) -> compose.split.yaml.
+# Build the image yourself instead of pulling it -> compose.build.yaml.
+
+services:
+  koalasift:
+    image: ${KS_IMAGE:-ghcr.io/szillm/koalasift}:${KS_IMAGE_TAG:-latest}
+    env_file: ${KS_ENV_FILE:-.env}
+    restart: unless-stopped
+    init: true
+    environment:
+      KS_MODE: all
+      KS_DATA_DIR: /data
+      KS_LIBRARY_ROOT: /photos
+    volumes:
+      # read/write: changed only by actions you start (guarded in code); add :ro for read-only
+      - ${KS_LIBRARY_HOST_PATH:?set KS_LIBRARY_HOST_PATH in .env}:/photos
+      - ${KS_DATA_HOST_PATH:-./data}:/data
+    ports:
+      - "${KS_BIND_IP:-127.0.0.1}:${KS_PORT:-8765}:8765"
+    mem_limit: ${KS_MEM:-4g}
+    stop_grace_period: 30s
+    labels:
+      org.koalasift.project: koalasift
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

@@ -1,0 +1,526 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+"""Sources (formerly "libraries"): several image trees at once, e.g. the Nextcloud data folder and
+external drives.
+
+Every file keeps one path in the index, relative to a virtual root: ``<prefix>/<rest>``.
+The prefix belongs to a source and maps to a real directory inside the container
+(``root``). The first source is taken over from the earlier fixed configuration with the
+same prefix ("<user>/files" in Nextcloud mode, "" in folder mode), so index and decisions
+stay valid. New sources get a prefix ":<slug>" (a colon is not possible in Windows file
+names, so it cannot clash with a real folder).
+
+Safety: a source may only lie below one of the allowed areas (KS_ALLOWED_ROOTS, container
+paths that compose mounts), never in system folders, never overlapping another source.
+A source that is not mounted is "offline": its index entries and decisions stay, actions on
+it are refused. A writable general folder gets a small id file (.koalasift-id) so it is
+recognised again when it comes back under another mount path; without it the file system
+id (f_fsid) of the drive is used.
+"""
+from __future__ import annotations
+
+import contextvars
+import json
+import os
+import posixpath
+import re
+import secrets
+import threading
+import time
+import unicodedata
+from pathlib import Path
+
+from .config import Library, settings
+from .db import get_con, tx
+from .i18n import tr
+from .paths import cleanup_name, cleanup_names
+
+ID_FILE = ".koalasift-id"
+# never a source, never an allowed area (or a parent of one of them)
+SYSTEM = ("/", "/app", "/bin", "/boot", "/data", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
+          "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var")
+KINDS = ("nextcloud", "folder")
+ROLES = ("original", "backup")
+
+_lock = threading.Lock()
+_cache: dict = {"t": 0.0, "libs": None}
+_online: dict[int, tuple[float, bool, str]] = {}
+TTL = 2.0
+RELOCATE_EVERY = 15.0          # look for an unplugged source at most this often
+MAX_DIRS = 3000                # and only this many folders per look
+_reloc: dict[int, float] = {}
+
+
+class SourceError(Exception):
+    status = 400              # HTTP status for the API
+
+
+class SourceForbidden(SourceError):
+    """Path outside the allowed areas."""
+    status = 403
+
+
+# ---------------------------------------------------------------- allowed areas
+def allowed_roots() -> list[str]:
+    """KS_ALLOWED_ROOTS (comma separated container paths); the library mount is always allowed."""
+    raw = os.environ.get("KS_ALLOWED_ROOTS", "")
+    out = []
+    for p in [str(settings.library_root)] + [x.strip() for x in raw.split(",") if x.strip()]:
+        rp = os.path.realpath(p)
+        if rp in SYSTEM or any(s != "/" and (s + "/").startswith(rp + "/") for s in ("/app", "/data", "/proc", "/sys", "/etc", "/usr")):
+            continue                      # system folder or a parent of one: never
+        if not os.path.isdir(rp):
+            continue                      # not mounted (e.g. no /photos volume)
+        if rp not in out:
+            out.append(rp)
+    return out
+
+
+def _inside(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def check_allowed(path: str) -> str:
+    """Real path of ``path`` if it lies below an allowed area (symlinks resolved), else SourceError."""
+    if not path or not path.startswith("/"):
+        raise SourceError(tr("sources.absolute_path"))
+    rp = os.path.realpath(path)
+    if any(_inside(rp, r) for r in allowed_roots()) and rp not in SYSTEM:
+        return rp
+    raise SourceForbidden(tr("sources.outside_allowed", roots=", ".join(allowed_roots())))
+
+
+def browse(path: str = "") -> dict:
+    """Folder browser for choosing a source: the allowed areas, or the sub folders of one."""
+    if not path:
+        return {"path": "", "parent": None, "dirs": [{"name": r, "path": r, "exists": os.path.isdir(r)} for r in allowed_roots()]}
+    rp = check_allowed(path)
+    if not os.path.isdir(rp):
+        raise SourceError(tr("sources.folder_not_found", path=path))
+    dirs = []
+    try:
+        with os.scandir(rp) as it:
+            for e in it:
+                if e.name.startswith(".") or e.name in cleanup_names():
+                    continue
+                try:
+                    if e.is_dir(follow_symlinks=False):
+                        dirs.append({"name": e.name, "path": posixpath.join(rp, e.name)})
+                except OSError:
+                    continue
+    except PermissionError:
+        raise SourceError(tr("sources.no_read_access", path=path))
+    dirs.sort(key=lambda d: d["name"].lower())
+    roots = allowed_roots()
+    parent = None if rp in roots else posixpath.dirname(rp)
+    used = {lib.root: lib.name for lib in libraries()}
+    for d in dirs:
+        if d["path"] in used:
+            d["source"] = used[d["path"]]
+    return {"path": rp, "parent": parent, "dirs": dirs, "is_nextcloud": _looks_nextcloud(rp),
+            "nc_users": _nc_users(rp)}
+
+
+def _looks_nextcloud(p: str) -> bool:
+    return any(os.path.isdir(os.path.join(p, u, "files")) for u in _nc_users(p)) if os.path.isdir(p) else False
+
+
+def _nc_users(p: str) -> list[str]:
+    try:
+        return sorted(e.name for e in os.scandir(p) if e.is_dir() and not e.name.startswith((".", "appdata_"))
+                      and os.path.isdir(os.path.join(p, e.name, "files")))
+    except OSError:
+        return []
+
+
+# ---------------------------------------------------------------- list / cache
+def _row_to_lib(r) -> Library:
+    root = r["path"] if r["kind"] == "folder" else posixpath.join(r["path"], r["nc_user"] or "", "files")
+    return Library(name=r["name"], prefix=r["prefix"], nc_user=r["nc_user"] if r["kind"] == "nextcloud" else None,
+                   root=root, kind=r["kind"], role=r["role"], writable=bool(r["writable"]), sid=r["id"],
+                   uid=r["uid"] or "", fsid=r["fsid"] or "", base=r["path"])
+
+
+def invalidate() -> None:
+    _cache["libs"] = None
+    _online.clear()
+
+
+def libraries(con=None) -> list[Library]:
+    now = time.time()
+    libs = _cache["libs"]
+    if libs is not None and now - _cache["t"] < TTL:
+        return libs
+    con = con or get_con()
+    rows = con.execute("SELECT * FROM st.sources ORDER BY id").fetchall()
+    if not rows:
+        _migrate(con)
+        rows = con.execute("SELECT * FROM st.sources ORDER BY id").fetchall()
+    libs = [_row_to_lib(r) for r in rows]
+    _cache.update(t=now, libs=libs)
+    return libs
+
+
+def _legacy_install(con) -> bool:
+    """An installation from before sources existed (index or folder rules present), or one
+    configured for Nextcloud in .env: its library becomes the first source automatically.
+    A new installation starts without a source; the setup assistant suggests one."""
+    if settings.layout == "nextcloud" and settings.nc_users:
+        return True
+    for q in ("SELECT 1 FROM files LIMIT 1", "SELECT 1 FROM folder_stats LIMIT 1", "SELECT 1 FROM st.folders LIMIT 1"):
+        if con.execute(q).fetchone():
+            return True
+    return False
+
+
+def _migrate(con) -> None:
+    """First start with sources: take over the fixed configuration (same prefixes = same index)."""
+    with _lock, tx(con):
+        if con.execute("SELECT COUNT(*) FROM st.sources").fetchone()[0]:
+            return
+        if not _legacy_install(con):
+            return
+        root = str(settings.library_root)
+        if settings.layout == "nextcloud":
+            for u in settings.nc_users:
+                con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at) "
+                            "VALUES(?,?,?,?,?,?,?,?,?,?)", (f"{u}/files", u, "nextcloud", root, u, "original", 1, "", "", time.time()))
+        else:
+            con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)", ("", settings.library_name, "folder", root, None, "original", 1, "", "", time.time()))
+
+
+def by_prefix(prefix: str) -> Library | None:
+    return next((lib for lib in libraries() if lib.prefix == prefix), None)
+
+
+def by_id(sid: int) -> Library | None:
+    return next((lib for lib in libraries() if lib.sid == sid), None)
+
+
+def library_of(rel: str) -> Library | None:
+    """The source a stored path belongs to (longest matching prefix)."""
+    best = None
+    for lib in libraries():
+        if lib.prefix == "" or rel == lib.prefix or rel.startswith(lib.prefix + "/"):
+            if best is None or len(lib.prefix) > len(best.prefix):
+                best = lib
+    return best
+
+
+# ---------------------------------------------------------------- filter "Quelle" in the views
+# set per request from the query parameter ?src=<prefix> (see main.py)
+SRC: contextvars.ContextVar[str | None] = contextvars.ContextVar("ks_src", default=None)
+
+
+def in_filter(path: str) -> bool:
+    """True when no source filter is set or the path belongs to the chosen source."""
+    src = SRC.get()
+    if src is None:
+        return True
+    lib = library_of(path)
+    return lib is not None and lib.prefix == src
+
+
+# ---------------------------------------------------------------- online / offline
+def _fsid(p: str) -> str:
+    try:
+        return str(os.statvfs(p).f_fsid)
+    except OSError:
+        return ""
+
+
+def _read_id(root: str) -> str:
+    try:
+        with open(os.path.join(root, ID_FILE), encoding="utf-8") as f:
+            return json.load(f).get("id", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def check(lib: Library) -> tuple[bool, str]:
+    """(online, reason). Cached for a moment; a source that is gone is looked for elsewhere."""
+    now = time.time()
+    c = _online.get(lib.sid)
+    if c and now - c[0] < TTL:
+        return c[1], _reason(c[2])
+    ok, why = _check(lib)
+    if not ok and (lib.uid or lib.fsid) and lib.kind == "folder" and now - _reloc.get(lib.sid, 0) > RELOCATE_EVERY:
+        _reloc[lib.sid] = now
+        new = relocate(lib)
+        if new:
+            invalidate()
+            lib = by_id(lib.sid) or lib
+            ok, why = _check(lib)
+    _online[lib.sid] = (now, ok, why)
+    return ok, _reason(why)
+
+
+def _reason(code: str) -> str:
+    """The offline reason in the language of the request (the cache keeps the key)."""
+    return tr(code) if code else ""
+
+
+def _check(lib: Library) -> tuple[bool, str]:
+    if not os.path.isdir(lib.root):
+        return False, "sources.not_mounted"
+    if lib.uid and _read_id(lib.root) != lib.uid:
+        return False, "sources.other_drive"
+    try:
+        os.listdir(lib.root)
+    except OSError:
+        return False, "sources.not_readable"
+    return True, ""
+
+
+def online(lib: Library) -> bool:
+    return check(lib)[0]
+
+
+def relocate(lib: Library) -> str | None:
+    """Look for the source below the allowed areas (id file, else same drive by f_fsid plus the
+    same folder name). On success the new path is stored and returned."""
+    found = None
+    skip = {o.root for o in libraries() if o.sid != lib.sid}
+    for root in allowed_roots():
+        for dp, dn, fn in _walk(root, 4, skip):
+            if lib.uid and ID_FILE in fn and _read_id(dp) == lib.uid:
+                found = dp
+                break
+            if not lib.uid and lib.fsid and posixpath.basename(dp) == posixpath.basename(lib.root) and _fsid(dp) == lib.fsid:
+                found = dp
+                break
+        if found:
+            break
+    if not found or found == lib.root or any(o.sid != lib.sid and _overlap(found, o.root) for o in libraries()):
+        return None
+    con = get_con()
+    with tx(con):
+        con.execute("UPDATE st.sources SET path=? WHERE id=?", (found, lib.sid))
+    return found
+
+
+def _walk(root: str, depth: int, skip: set[str] = frozenset()):
+    """Folders below root up to depth, without other sources, Nextcloud's appdata and hidden ones."""
+    stack = [(root, 0)]
+    seen = 0
+    while stack and seen < MAX_DIRS:
+        p, d = stack.pop()
+        seen += 1
+        if p in skip:
+            continue
+        try:
+            with os.scandir(p) as it:
+                entries = list(it)
+        except OSError:
+            continue
+        dn = [e.name for e in entries if not e.name.startswith((".", "appdata_")) and _isdir(e)]
+        fn = [e.name for e in entries if e.name == ID_FILE]
+        yield p, dn, fn
+        if d < depth:
+            stack.extend((os.path.join(p, n), d + 1) for n in dn if n not in cleanup_names())
+
+
+def _isdir(e) -> bool:
+    try:
+        return e.is_dir(follow_symlinks=False)
+    except OSError:
+        return False
+
+
+# ---------------------------------------------------------------- create / change / remove
+def _overlap(a: str, b: str) -> bool:
+    return _inside(a, b) or _inside(b, a)
+
+
+def _slug(name: str) -> str:
+    s = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")[:30]
+    return s or "quelle"
+
+
+def public(lib: Library) -> dict:
+    ok, why = check(lib)
+    lib = by_id(lib.sid) or lib          # check() may have found the source under a new path
+    con = get_con()
+    w, args = in_sql(lib)
+    n = con.execute(f"SELECT COUNT(*) FROM files WHERE status='present' AND {w}", args).fetchone()[0]
+    return {"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind, "path": lib.base,
+            "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable,
+            "online": ok, "offline_reason": why, "files": n, "id_file": bool(lib.uid),
+            "cleanup_dirname": cleanup_name(lib)}
+
+
+def in_sql(lib: Library, col: str = "path") -> tuple[str, list]:
+    """SQL condition 'column belongs to this source' (no LIKE: '_' would be a wildcard)."""
+    if lib.prefix == "":
+        others = [o.prefix for o in libraries() if o.prefix]
+        if not others:
+            return "1=1", []
+        return " AND ".join(f"substr({col}, 1, ?) != ?" for _ in others), [x for o in others for x in (len(o) + 1, o + "/")]
+    return f"({col} = ? OR substr({col}, 1, ?) = ?)", [lib.prefix, len(lib.prefix) + 1, lib.prefix + "/"]
+
+
+def _validate(name: str, kind: str, path: str, nc_user: str | None, role: str, sid: int | None) -> tuple[str, str]:
+    name = (name or "").strip()
+    if not name:
+        raise SourceError(tr("sources.name_required"))
+    if kind not in KINDS:
+        raise SourceError(tr("sources.unknown_kind"))
+    if role not in ROLES:
+        raise SourceError(tr("sources.unknown_role"))
+    rp = check_allowed(path)
+    if not os.path.isdir(rp):
+        raise SourceError(tr("sources.folder_not_found", path=path))
+    root = rp
+    if kind == "nextcloud":
+        if not nc_user or "/" in nc_user:
+            raise SourceError(tr("sources.nc_user_required"))
+        root = posixpath.join(rp, nc_user, "files")
+        if not os.path.isdir(root):
+            raise SourceError(tr("sources.nc_files_missing", user=nc_user))
+    for o in libraries():
+        if o.sid != sid and _overlap(root, o.root):
+            raise SourceError(tr("sources.overlaps", name=o.name, root=o.root))
+        if o.sid != sid and o.name.lower() == name.lower():
+            raise SourceError(tr("sources.name_taken", name=name))
+    return rp, root
+
+
+def create(data: dict) -> dict:
+    if settings.read_only:
+        raise SourceError("read-only process")
+    kind = data.get("kind", "folder")
+    role = data.get("role", "original")
+    nc_user = data.get("nc_user") or None
+    writable = bool(data.get("writable", True))
+    rp, root = _validate(data.get("name", ""), kind, data.get("path", ""), nc_user, role, None)
+    con = get_con()
+    taken = {lib.prefix for lib in libraries()}
+    base = ":" + _slug(data["name"])
+    prefix, i = base, 2
+    while prefix in taken:
+        prefix, i = f"{base}-{i}", i + 1
+    uid = ""
+    if kind == "folder" and writable:           # id file so the drive is found again under another path
+        uid = secrets.token_hex(8)
+        try:
+            p = os.path.join(root, ID_FILE)
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"id": uid, "name": data["name"].strip(), "app": "KoalaSift"}, f)
+            _chown_like(p, root)
+        except OSError:
+            uid = ""                              # not writable after all: identify by drive id
+    with tx(con):
+        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (prefix, data["name"].strip(), kind, rp, nc_user if kind == "nextcloud" else None, role,
+                           int(writable), uid, _fsid(root), time.time()))
+        sid = cur.lastrowid
+    invalidate()
+    _apply_role(prefix, role)
+    return public(by_id(sid))
+
+
+def update(sid: int, data: dict) -> dict:
+    lib = by_id(sid)
+    if not lib:
+        raise SourceError(tr("sources.not_found"))
+    name = data.get("name", lib.name)
+    role = data.get("role", lib.role)
+    writable = bool(data.get("writable", lib.writable))
+    path = data.get("path", lib.base)
+    if path != lib.base:
+        rp, root = _validate(name, lib.kind, path, lib.nc_user, role, sid)
+    else:
+        if not (name or "").strip() or role not in ROLES:
+            raise SourceError(tr("sources.name_role_invalid"))
+        if any(o.sid != sid and o.name.lower() == name.strip().lower() for o in libraries()):
+            raise SourceError(tr("sources.name_taken", name=name))
+        rp = lib.base
+    con = get_con()
+    with tx(con):
+        con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=? WHERE id=?",
+                    (name.strip(), role, int(writable), rp, sid))
+    invalidate()
+    if role != lib.role:
+        _apply_role(lib.prefix, role)
+    return public(by_id(sid))
+
+
+def remove(sid: int) -> dict:
+    """Remove a source with its index entries and open basket decisions. Files on disk, the
+    journal, the cleanup folder and the marks (Reviewed / Keep, by path) stay."""
+    lib = by_id(sid)
+    if not lib:
+        raise SourceError(tr("sources.not_found"))
+    if len(libraries()) == 1:
+        raise SourceError(tr("sources.last_source"))
+    con = get_con()
+    w, args = in_sql(lib)
+    wb = w
+    with tx(con):
+        ids = [r[0] for r in con.execute(f"SELECT id FROM files WHERE {w}", args)]
+        for chunk in range(0, len(ids), 500):
+            q = ids[chunk:chunk + 500]
+            marks = ",".join("?" * len(q))
+            con.execute(f"DELETE FROM sim_pairs WHERE a IN ({marks}) OR b IN ({marks})", q + q)
+            con.execute(f"DELETE FROM files WHERE id IN ({marks})", q)
+        con.execute(f"DELETE FROM folder_stats WHERE {w}", args)
+        con.execute(f"DELETE FROM st.folders WHERE {w}", args)
+        con.execute(f"DELETE FROM st.access_issues WHERE {w}", args)
+        con.execute(f"DELETE FROM st.review_bin WHERE {wb}", args)
+        con.execute("DELETE FROM st.sources WHERE id=?", (sid,))
+    invalidate()
+    return {"removed": lib.name, "files": len(ids)}
+
+
+def _apply_role(prefix: str, role: str) -> None:
+    from .scope import set_rule          # late import: scope imports paths, paths imports sources
+    set_rule(prefix, role=role)
+
+
+# ---------------------------------------------------------------- owner of new files
+def owner_for(lib: Library | None, near: str) -> tuple[int, int] | None:
+    """Owner for a new file or folder: Nextcloud 33:0 (www-data:root) - or what the existing
+    library uses -, general folders: the owner of the folder it is created in (the neighbours)."""
+    if lib is not None and lib.kind == "nextcloud":
+        try:
+            st = os.stat(lib.root)
+            return st.st_uid, st.st_gid
+        except OSError:
+            return 33, 0
+    puid, pgid = os.environ.get("PUID", "").strip(), os.environ.get("PGID", "").strip()
+    if puid.isdigit():                    # PUID/PGID given (like linuxserver.io images): always that user
+        return int(puid), int(pgid) if pgid.isdigit() else int(puid)
+    try:
+        st = os.stat(near)
+        return st.st_uid, st.st_gid
+    except OSError:
+        return None
+
+
+def _chown_like(path: str, near: str) -> None:
+    o = owner_for(None, near)
+    if o:
+        try:
+            os.chown(path, *o)
+        except OSError:
+            pass                          # NTFS / exFAT / no CAP_CHOWN: fine
+
+
+def chown_new(path, lib: Library | None, near) -> None:
+    """Give a new file or folder the owner its source expects (ignored where impossible)."""
+    o = owner_for(lib, str(near))
+    if not o:
+        return
+    try:
+        st = os.lstat(path)
+        if (st.st_uid, st.st_gid) != o:
+            os.chown(path, *o, follow_symlinks=False)
+    except OSError:
+        pass
+
+
+def as_path(p) -> Path:
+    return Path(p)
