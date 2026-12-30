@@ -24,6 +24,10 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Review basket | Sammelkorb | Collected decisions before they are applied |
 | To remove | Wird entfernt | Basket column: will be moved to the cleanup folder |
 | Keep (basket column) | Bleibt | Basket column: stays where it is |
+| Clean up (source mode) | Aufräumen | Removed pictures move into the source's cleanup folder |
+| Preserve archive (source mode) | Archiv bewahren | Nothing in the source is moved, removed or deleted; only replacing a broken picture is allowed |
+| Include / Skip | Übernehmen / Nicht übernehmen | Decision for pictures of an archive source (for the curated library) |
+| Curated library | Auswahl-Bibliothek | Planned: output folder with copies of the best pictures |
 | Keep / Kept | Behalten | Mark that protects an image from ever being suggested for removal |
 | Reviewed | Gesichtet | Already decided in review mode |
 | Cleanup | Aufräumen | Step 1 / page with the cleanup folder contents |

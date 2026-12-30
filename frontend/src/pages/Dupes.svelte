@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
-  import { srcLabel } from '../lib/sources.svelte.js'
+  import { srcLabel, isPreserved } from '../lib/sources.svelte.js'
   import { personFilter } from '../lib/person.svelte.js'
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
@@ -123,12 +123,13 @@
       <div class="rule-res">
         <p>{t('dupes.rule_result', { n: num(rulePreview.remove.length), g: num(rulePreview.groups.length), s: bytes(rulePreview.bytes) })}</p>
         {#if rulePreview.skipped_kept}<p class="small" data-testid="rule-kept">{t('dupes.rule_kept', { n: num(rulePreview.skipped_kept) })}</p>{/if}
-        {#if !rulePreview.remove.length}<p class="small muted">ⓘ {t('why.rule_nothing')}</p>{/if}
+        {#if rulePreview.preserved_note}<p class="small" data-testid="rule-preserved">{rulePreview.preserved_note}</p>{/if}
+        {#if !rulePreview.remove.length && !rulePreview.preserved?.length}<p class="small muted">ⓘ {t('why.rule_nothing')}</p>{/if}
         <div class="rule-list">
           {#each rulePreview.remove.slice(0, 200) as f}<div class="path">{srcLabel(f.path)}</div>{/each}
           {#if rulePreview.remove.length > 200}<div class="muted small">{t('common.and_more', { n: rulePreview.remove.length - 200 })}</div>{/if}
         </div>
-        <button class="btn danger" disabled={!rulePreview.remove.length} onclick={applyRule}>{t('dupes.rule_apply')}</button>
+        <button class="btn danger" disabled={!rulePreview.remove.length && !rulePreview.preserved?.length} onclick={applyRule} data-testid="rule-apply">{t('dupes.rule_apply')}</button>
       </div>
     {/if}
   </details>
@@ -177,7 +178,7 @@
                   <span class="pill on kept" title={t('dupes.kept_hint')} data-testid="dupe-kept"><Icon name="shield" size={14} />{t('dupes.kept_marker')}</span>
                 {:else}
                 <button class="pill" class:on={!rm} onclick={() => toggle(g, f.id)}>
-                  {#if rm}<Icon name="cleanup" size={14} />{t('dupes.remove_marker')}{:else}<Icon name="check" size={14} />{t('dupes.keep_marker')}{/if}
+                  {#if rm}<Icon name="cleanup" size={14} />{isPreserved(f.path) ? t('preserve.skip') : t('dupes.remove_marker')}{:else}<Icon name="check" size={14} />{isPreserved(f.path) ? t('preserve.include') : t('dupes.keep_marker')}{/if}
                 </button>
                 {/if}
                 <button class="btn ghost small" title={t('dupes.keep_only_title')} onclick={() => keepOnly(g, f.id)}>{t('dupes.keep_only')}</button>

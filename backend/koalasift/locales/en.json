@@ -286,5 +286,12 @@
   "worker.similar_progress": "Similarities: {done}/{total}",
   "worker.thumbs_changed": ", {n} changed files (read again at the next scan)",
   "worker.thumbs_done": "{n} thumbnails rebuilt",
-  "worker.thumbs_errors": ", {n} cannot be displayed"
+  "worker.thumbs_errors": ", {n} cannot be displayed",
+  "actions.source_preserved": "The source “{name}” is set to “Preserve archive”: nothing there is moved or removed. The picture is only marked as “Skip”.",
+  "actions.purge_preserved": "The source “{name}” is set to “Preserve archive”: nothing there is deleted.",
+  "actions.backup_missing": "The backup of the original picture is missing in the data folder; the replacement cannot be undone.",
+  "paths.source_preserved": "The source “{name}” is set to “Preserve archive”: nothing there may be moved, removed or deleted.",
+  "organize.source_preserved": "The source {name} is set to “Preserve archive”: its folders are not rearranged.",
+  "sources.unknown_mode": "Unknown mode.",
+  "main.preserved_skipped": "{n} pictures from sources with “Preserve archive” were not moved; they stay marked as “Skip”."
 }

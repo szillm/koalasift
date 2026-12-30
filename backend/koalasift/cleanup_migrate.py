@@ -36,6 +36,8 @@ def plan() -> list[dict]:
     from . import sources
     out = []
     for lib in sources.libraries():
+        if getattr(lib, "mode", "cleanup") == "preserve":     # archive: nothing is renamed there
+            continue
         for name in LEGACY_CLEANUP_DIRNAMES:
             old_abs = os.path.join(lib.root, name)
             if not os.path.isdir(old_abs):
@@ -112,8 +114,12 @@ def apply(item: dict) -> None:
     try:
         with tx(con):
             for t, c in COLUMNS:
-                con.execute(f"UPDATE {t} SET {c} = ? || substr({c}, ?) WHERE {c} = ? OR substr({c}, 1, ?) = ?",
+                # pending occ folders may already exist under the new name (merge): keep one row
+                verb = "UPDATE OR IGNORE" if t.endswith("occ_pending") else "UPDATE"
+                con.execute(f"{verb} {t} SET {c} = ? || substr({c}, ?) WHERE {c} = ? OR substr({c}, 1, ?) = ?",
                             (new, len(old) + 1, old, len(old) + 1, old + "/"))
+                if t.endswith("occ_pending"):
+                    con.execute(f"DELETE FROM {t} WHERE {c} = ? OR substr({c}, 1, ?) = ?", (old, len(old) + 1, old + "/"))
             for t, c in TEXT_COLUMNS:
                 con.execute(f"UPDATE {t} SET {c} = replace({c}, ?, ?) WHERE instr({c}, ?) > 0",
                             (old + "/", new + "/", old + "/"))

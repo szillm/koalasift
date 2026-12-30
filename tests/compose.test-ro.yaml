@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# Test instance only: a real read-only mount below /media, like an external drive mounted
+# read-only. Used by tests/e2e_preserve.py ("Preserve archive" on a read-only drive).
+# Enable in data/.env.test (never in the .env of a real instance):
+#   COMPOSE_FILE=...:compose.split.drives.yaml:tests/compose.test-ro.yaml
+#   KS_RO_DISK_HOST_PATH=./data/testro
+# The mount point data/testmedia/ro-disk must exist before the start (create_host_path is off).
+x-ro-disk: &ro_disk
+  type: bind
+  source: ${KS_RO_DISK_HOST_PATH:-./data/testro}
+  target: /media/ro-disk
+  read_only: true
+  bind: { create_host_path: false }
+
+services:
+  app:
+    volumes:
+      - *ro_disk
+  worker:
+    volumes:
+      - *ro_disk

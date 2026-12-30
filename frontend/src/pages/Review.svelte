@@ -4,6 +4,7 @@
   // Review mode: pick filters, then go through the images one by one in the big view.
   // K = keep, Del = remove, arrows = skip. Decisions are only collected in the two basket
   // columns (stored on the server) and carried out later in the "Check" overview.
+  import { binKey } from '../lib/sources.svelte.js'
   import { storeSet } from '../lib/storage.js'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
@@ -131,8 +132,8 @@
   <p class="small muted marks">{t('reviewed.marks_hint')}</p>
   {#if bins.remove.length || bins.keep.length || hidden.remove || hidden.keep}
     <section class="card coll" data-testid="bins-summary">
-      <span class="pill remove">{t('bins.remove')}: <b>{num(bins.remove.length)}</b></span>
-      <span class="pill keep">{t('bins.keep')}: <b>{num(bins.keep.length)}</b></span>
+      <span class="pill remove">{t(binKey('remove'))}: <b>{num(bins.remove.length)}</b></span>
+      <span class="pill keep">{t(binKey('keep'))}: <b>{num(bins.keep.length)}</b></span>
       <span class="small muted grow">{t('bins.saved_hint')}</span>
       <button class="btn primary" onclick={() => go('basket')} data-testid="bins-open-check">{t('bins.check')}</button>
     </section>

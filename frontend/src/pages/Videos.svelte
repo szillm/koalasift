@@ -4,6 +4,7 @@
   // All videos of the folder selection: filter by hint (very short, screen recording,
   // forwarded WhatsApp clip, duplicate / similar copy), play in the big view, decide via
   // the shared review basket like for images.
+  import { binKey } from '../lib/sources.svelte.js'
   import { storeSet } from '../lib/storage.js'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -69,8 +70,8 @@
 
   <div class="sticky-head">
     <ActionBar count={selected.size} onclear={() => selected.clear()}>
-      <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="videos-keep"><Icon name="check" size={18} />{t('bins.to_keep')}</button>
-      <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="videos-remove"><Icon name="cleanup" size={18} />{t('bins.to_remove')}</button>
+      <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="videos-keep"><Icon name="check" size={18} />{t(binKey('keep', 'to'))}</button>
+      <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="videos-remove"><Icon name="cleanup" size={18} />{t(binKey('remove', 'to'))}</button>
     </ActionBar>
   </div>
 

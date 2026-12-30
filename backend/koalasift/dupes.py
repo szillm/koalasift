@@ -178,7 +178,8 @@ def rule_preview(threshold: int, mode: str, keep_folder: str, remove_folder: str
         return {"groups": [], "remove": [], "bytes": 0}
     cat = get_catalog()
     kept = kept_ids()
-    plan_groups, remove, skipped = [], [], 0
+    from .paths import is_preserved, library_of
+    plan_groups, remove, skipped, preserved = [], [], 0, []
     for g in compute_groups(threshold, mode):
         rm = [i for i in g["ids"] if _in(cat.files[i]["folder"], remove_folder)]
         skipped += sum(1 for i in rm if i in kept)
@@ -186,12 +187,15 @@ def rule_preview(threshold: int, mode: str, keep_folder: str, remove_folder: str
         keep = [i for i in g["ids"] if _in(cat.files[i]["folder"], keep_folder) and i not in rm]
         if rm and keep:
             plan_groups.append({"key": g["key"], "keep": keep, "remove": rm})
-            remove.extend(rm)
+            for i in rm:     # archive sources: never moved, only marked as "Skip"
+                (preserved if is_preserved(library_of(cat.files[i]["path"])) else remove).append(i)
     return {
         "groups": plan_groups,
         "remove": [public(cat.files[i]) for i in remove],
         "bytes": sum(cat.files[i]["size"] for i in remove),
         "skipped_kept": skipped,
+        "preserved": preserved,
+        "preserved_note": tr("main.preserved_skipped", n=len(preserved)) if preserved else "",
     }
 
 

@@ -204,7 +204,8 @@ def me():
         "user": (auth.load() or {}).get("username"), "version": VERSION, "layout": settings.layout,
         "nextcloud": settings.nextcloud,
         "libraries": [{"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind,
-                       "online": sources.online(lib), "writable": lib.writable} for lib in settings.libraries],
+                       "online": sources.online(lib), "writable": lib.writable, "mode": lib.mode}
+                      for lib in settings.libraries],
         "dry_run": prefs["dry_run"], "first_write_ack": prefs["first_write_ack"],
         "show_soon": prefs["show_soon"],
         "cleanup_dirname": _cleanup_dirname(),
@@ -929,7 +930,7 @@ def dupes_rule_apply(body: dict = Body(...)):
     t = int(body.get("threshold", get_prefs()["similar_threshold"]))
     keep, rm = norm_rel(body.get("keep_folder", "")), norm_rel(body.get("remove_folder", ""))
     pv = dupes.rule_preview(t, body.get("mode", "all"), keep, rm)
-    ids = [f["id"] for f in pv["remove"]]
+    ids = [f["id"] for f in pv["remove"]] + pv["preserved"]   # archive files are refused, marked "Skip"
     if not ids:
         raise HTTPException(400, tr("main.rule_no_files"))
     return actions.remove_files(ids, M("main.reason_bulk_rule", keep=keep, remove=rm),
@@ -940,6 +941,12 @@ def dupes_rule_apply(body: dict = Body(...)):
 @app.get("/api/cleanup")
 def cleanup_list():
     return {"items": actions.list_cleanup()}
+
+
+@app.get("/api/cleanup/replaced")
+def cleanup_replaced():
+    """Archive sources: broken originals kept in the data folder after a replace (undo = restore)."""
+    return {"items": actions.list_archive_backups()}
 
 
 @app.get("/api/cleanup/items")

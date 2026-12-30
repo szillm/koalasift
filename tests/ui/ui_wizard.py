@@ -54,6 +54,11 @@ def main():
         check("wizard: no Nextcloud type offered for a plain folder",
               page.locator('[data-testid="wizard-kind"]').count() == 0 and not NC.search(visible(page)), visible(page)[:400])
         check("wizard: info icon explains the role", page.locator('[data-testid="term-role"]').count() >= 1)
+        check("wizard: asks for the mode of the source", page.locator('[data-testid="wizard-mode"]').is_visible()
+              and page.locator('[data-testid="term-source_mode"]').count() == 1)
+        check("wizard: 'Preserve archive' is preselected for a new installation",
+              page.is_checked('[data-testid="wizard-mode-preserve"]') and not page.is_checked('[data-testid="wizard-mode-cleanup"]'))
+        check("wizard: both modes explained in English", "Preserve archive" in visible(page) and "Clean up" in visible(page))
         page.fill('[data-testid="wizard-source-name"]', "Photos")
         U.shot(page, "wizard-2-source")
         page.click('[data-testid="wizard-add-source"]')
@@ -78,6 +83,8 @@ def main():
         me = page.evaluate("fetch('/api/me',{headers:{'X-KoalaSift':'1'}}).then(r=>r.json())")
         check("wizard saved: done, dry run on, one folder source",
               me["wizard_done"] and me["dry_run"] and [x["kind"] for x in me["libraries"]] == ["folder"], str(me)[:300])
+        check("wizard saved: the source is an archive (mode preserve)",
+              [x.get("mode") for x in me["libraries"]] == ["preserve"], str(me["libraries"])[:300])
 
         # ---- wait for the listing the wizard started, then the pages
         for _ in range(120):

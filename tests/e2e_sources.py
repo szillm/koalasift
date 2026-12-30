@@ -161,7 +161,8 @@ def run():
     req("POST", "/api/jobs/list")
     wait_kind("list")
     tree = req("GET", "/api/tree")["items"]
-    check("folder tree: the new source as root with its name", any(t["path"] == P and t["source"] == NAME and t["online"] for t in tree), str(tree)[:300])
+    check("folder tree: the new source as root with its name", any(t["path"] == P and t["source"] == NAME and t["online"] for t in tree),
+          str([(t["path"], t["source"], t["online"]) for t in tree]))
     req("POST", "/api/scan/start")
     j = wait_kind("scan")
     check("scan of both sources done", j["status"] == "done", j.get("message"))

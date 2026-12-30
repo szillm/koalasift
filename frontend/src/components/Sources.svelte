@@ -8,6 +8,7 @@
   import { app, cleanupDir, confirmDialog, toast } from '../lib/state.svelte.js'
   import { num } from '../lib/format.js'
   import Icon from './Icon.svelte'
+  import SourceMode from './SourceMode.svelte'
   import Modal from './Modal.svelte'
   import FolderBrowser from './FolderBrowser.svelte'
 
@@ -21,8 +22,8 @@
   $effect(() => { app.dataVersion; load() })
 
   async function refreshMe() { app.me = await api.get('/api/me') }
-  function add() { err = ''; edit = { name: '', kind: 'folder', path: '', nc_user: '', role: 'original', writable: true } }
-  function change(s) { err = ''; edit = { id: s.id, name: s.name, kind: s.kind, path: s.path, nc_user: s.nc_user || '', role: s.role, writable: s.writable } }
+  function add() { err = ''; edit = { name: '', kind: 'folder', path: '', nc_user: '', role: 'original', writable: true, mode: 'cleanup' } }
+  function change(s) { err = ''; edit = { id: s.id, name: s.name, kind: s.kind, path: s.path, nc_user: s.nc_user || '', role: s.role, writable: s.writable, mode: s.mode || 'cleanup' } }
   async function save() {
     busy = true; err = ''
     try {
@@ -72,6 +73,7 @@
               <span class="badge neutral">{t('sources.kind.' + s.kind)}{s.nc_user ? ' · ' + s.nc_user : ''}</span>
               <span class="badge {s.role === 'backup' ? 'backup' : 'original'}">{t('common.role.' + s.role)}</span>
               {#if !s.writable}<span class="badge neutral">{t('sources.readonly')}</span>{/if}
+              {#if s.mode === 'preserve'}<span class="badge archive" data-testid="source-archive">{t('preserve.mode_preserve')}</span>{/if}
             </div>
             <div class="small muted path">{s.root} · {t('sources.files', { n: num(s.files) })}</div>
             {#if !s.online}<div class="small off" data-testid="source-offline-hint">{t('sources.offline_hint', { why: s.offline_reason })}</div>{/if}
@@ -116,8 +118,10 @@
         </select>
         <span class="small muted">{t(edit.role === 'backup' ? 'roles.backup_short' : 'roles.original_short')}</span>
       </label>
+      <SourceMode bind:value={edit.mode} />
       <label class="row"><input type="checkbox" bind:checked={edit.writable} data-testid="source-writable" />{t('sources.writable')}</label>
-      {#if !edit.id && edit.kind === 'folder' && edit.writable}<div class="small muted">{t('sources.id_file_hint')}</div>{/if}
+      {#if edit.mode === 'preserve' && edit.writable}<div class="small muted" data-testid="source-preserve-replace">{t('preserve.writable_hint')}</div>{/if}
+      {#if !edit.id && edit.kind === 'folder' && edit.writable && edit.mode === 'cleanup'}<div class="small muted">{t('sources.id_file_hint')}</div>{/if}
       {#if err}<div class="small err" data-testid="source-error">{err}</div>{/if}
       <div class="row end">
         <button class="btn" onclick={() => (edit = null)}>{t('common.cancel')}</button>
@@ -139,4 +143,5 @@
   .form { display: flex; flex-direction: column; gap: 12px; }
   .end { justify-content: flex-end; gap: 8px; }
   .err { color: var(--ks-text); background: rgba(220, 60, 60, .12); padding: 6px 10px; border-radius: 8px; }
+  .badge.archive { background: rgba(120, 140, 200, .18); color: var(--text); }
 </style>

@@ -260,7 +260,8 @@ CREATE TABLE IF NOT EXISTS st.sources (        -- image sources (libraries), see
     writable INTEGER NOT NULL DEFAULT 1,
     uid TEXT,                               -- content of .koalasift-id (recognition), or ''
     fsid TEXT,                              -- file system id of the drive (recognition fallback)
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'cleanup'    -- cleanup | preserve (archive: nothing is moved or removed)
 );
 CREATE TABLE IF NOT EXISTS st.access_issues (  -- folders/files with missing rights, see access.py
     path TEXT NOT NULL,                     -- folder (kind dir/files) or the unreadable entry
@@ -320,6 +321,7 @@ MIGRATIONS = [
     ("main", "files", "lon", "REAL"),
     ("main", "faces", "backend", "TEXT"),     # face model: opencv | insightface (NULL = insightface)
     ("main", "face_scan", "backend", "TEXT"),
+    ("st", "sources", "mode", "TEXT NOT NULL DEFAULT 'cleanup'"),
 ]
 
 

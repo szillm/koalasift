@@ -36,8 +36,12 @@
         {#each plan.slice(0, 300) as p}
           <div class="item">
             {#if p.copy_from}
-              <div><span class="badge red">{t('dry.move')}</span> <span class="path">{p.broken}</span></div>
-              <div class="arrow">→ <span class="path">{p.broken_to}</span></div>
+              {#if p.backup}
+                <div><span class="badge">{t('dry.backup')}</span> <span class="path">{srcLabel(p.broken)}</span></div>
+              {:else}
+                <div><span class="badge red">{t('dry.move')}</span> <span class="path">{p.broken}</span></div>
+                <div class="arrow">→ <span class="path">{p.broken_to}</span></div>
+              {/if}
               <div><span class="badge green">{t('dry.copy')}</span> <span class="path">{p.copy_from}</span></div>
               <div class="arrow">→ <span class="path">{p.copy_to}</span></div>
             {:else if p.src}

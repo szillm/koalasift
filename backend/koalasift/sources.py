@@ -41,6 +41,7 @@ SYSTEM = ("/", "/app", "/bin", "/boot", "/data", "/dev", "/etc", "/home", "/lib"
           "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var")
 KINDS = ("nextcloud", "folder")
 ROLES = ("original", "backup")
+MODES = ("cleanup", "preserve")
 
 _lock = threading.Lock()
 _cache: dict = {"t": 0.0, "libs": None}
@@ -138,7 +139,8 @@ def _row_to_lib(r) -> Library:
     root = r["path"] if r["kind"] == "folder" else posixpath.join(r["path"], r["nc_user"] or "", "files")
     return Library(name=r["name"], prefix=r["prefix"], nc_user=r["nc_user"] if r["kind"] == "nextcloud" else None,
                    root=root, kind=r["kind"], role=r["role"], writable=bool(r["writable"]), sid=r["id"],
-                   uid=r["uid"] or "", fsid=r["fsid"] or "", base=r["path"])
+                   uid=r["uid"] or "", fsid=r["fsid"] or "", base=r["path"],
+                   mode=(r["mode"] if "mode" in r.keys() else None) or "cleanup")
 
 
 def invalidate() -> None:
@@ -346,7 +348,7 @@ def public(lib: Library) -> dict:
     w, args = in_sql(lib)
     n = con.execute(f"SELECT COUNT(*) FROM files WHERE status='present' AND {w}", args).fetchone()[0]
     return {"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind, "path": lib.base,
-            "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable,
+            "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable, "mode": lib.mode,
             "online": ok, "offline_reason": why, "files": n, "id_file": bool(lib.uid),
             "cleanup_dirname": cleanup_name(lib)}
 
@@ -394,6 +396,9 @@ def create(data: dict) -> dict:
     role = data.get("role", "original")
     nc_user = data.get("nc_user") or None
     writable = bool(data.get("writable", True))
+    mode = data.get("mode", "cleanup")
+    if mode not in MODES:
+        raise SourceError(tr("sources.unknown_mode"))
     rp, root = _validate(data.get("name", ""), kind, data.get("path", ""), nc_user, role, None)
     con = get_con()
     taken = {lib.prefix for lib in libraries()}
@@ -402,7 +407,9 @@ def create(data: dict) -> dict:
     while prefix in taken:
         prefix, i = f"{base}-{i}", i + 1
     uid = ""
-    if kind == "folder" and writable:           # id file so the drive is found again under another path
+    # id file so the drive is found again under another path - never in an archive (preserve):
+    # nothing is created there, the drive is recognised by its file system id instead
+    if kind == "folder" and writable and mode == "cleanup":
         uid = secrets.token_hex(8)
         try:
             p = os.path.join(root, ID_FILE)
@@ -412,10 +419,10 @@ def create(data: dict) -> dict:
         except OSError:
             uid = ""                              # not writable after all: identify by drive id
     with tx(con):
-        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at) "
-                          "VALUES(?,?,?,?,?,?,?,?,?,?)",
+        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at,mode) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                           (prefix, data["name"].strip(), kind, rp, nc_user if kind == "nextcloud" else None, role,
-                           int(writable), uid, _fsid(root), time.time()))
+                           int(writable), uid, _fsid(root), time.time(), mode))
         sid = cur.lastrowid
     invalidate()
     _apply_role(prefix, role)
@@ -429,6 +436,9 @@ def update(sid: int, data: dict) -> dict:
     name = data.get("name", lib.name)
     role = data.get("role", lib.role)
     writable = bool(data.get("writable", lib.writable))
+    mode = data.get("mode", lib.mode)
+    if mode not in MODES:
+        raise SourceError(tr("sources.unknown_mode"))
     path = data.get("path", lib.base)
     if path != lib.base:
         rp, root = _validate(name, lib.kind, path, lib.nc_user, role, sid)
@@ -440,8 +450,8 @@ def update(sid: int, data: dict) -> dict:
         rp = lib.base
     con = get_con()
     with tx(con):
-        con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=? WHERE id=?",
-                    (name.strip(), role, int(writable), rp, sid))
+        con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=?, mode=? WHERE id=?",
+                    (name.strip(), role, int(writable), rp, mode, sid))
     invalidate()
     if role != lib.role:
         _apply_role(lib.prefix, role)

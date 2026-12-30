@@ -8,6 +8,8 @@ is the single gate every file system modification goes through.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import os
 import posixpath
 import time
@@ -36,6 +38,29 @@ def raw_message(e: BaseException) -> str:
 
 class PathError(I18nError):
     pass
+
+
+class PreservedError(PathError):
+    """The file lies in a source in "preserve" (archive) mode: nothing there may be moved,
+    removed or deleted."""
+
+
+# set only while replacing a broken picture by a verified copy, or while undoing/restoring:
+# the two kinds of writes an archive (preserve) source allows
+_preserve_ok: contextvars.ContextVar[bool] = contextvars.ContextVar("preserve_ok", default=False)
+
+
+@contextlib.contextmanager
+def allow_preserved():
+    tok = _preserve_ok.set(True)
+    try:
+        yield
+    finally:
+        _preserve_ok.reset(tok)
+
+
+def is_preserved(lib: Library | None) -> bool:
+    return bool(lib) and getattr(lib, "mode", "cleanup") == "preserve"
 
 
 def norm_rel(rel: str) -> str:
@@ -161,6 +186,8 @@ def guard_write(rel: str, allowed_folders: set[str] | None = None) -> Path:
         raise PathError(M("paths.outside_sources", path=rel))
     if not lib.writable:
         raise PathError(M("paths.source_read_only", name=lib.name))
+    if is_preserved(lib) and not _preserve_ok.get():
+        raise PreservedError(M("paths.source_preserved", name=lib.name))
     ok, why = sources.check(lib)
     if not ok:
         raise SourceOffline(M("paths.source_offline", name=lib.name, why=why))

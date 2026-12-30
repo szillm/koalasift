@@ -286,5 +286,12 @@
   "worker.similar_progress": "Ähnlichkeiten: {done}/{total}",
   "worker.thumbs_changed": ", {n} geänderte Dateien (beim nächsten Scan neu einlesen)",
   "worker.thumbs_done": "{n} Vorschaubilder neu erzeugt",
-  "worker.thumbs_errors": ", {n} nicht darstellbar"
+  "worker.thumbs_errors": ", {n} nicht darstellbar",
+  "actions.source_preserved": "Die Quelle „{name}“ steht auf „Archiv bewahren“: Dort wird nichts verschoben oder entfernt. Das Bild wird nur als „Nicht übernehmen“ vermerkt.",
+  "actions.purge_preserved": "Die Quelle „{name}“ steht auf „Archiv bewahren“: Dort wird nichts gelöscht.",
+  "actions.backup_missing": "Die Sicherung des Originalbilds fehlt im Datenordner; das Ersetzen lässt sich nicht rückgängig machen.",
+  "paths.source_preserved": "Die Quelle „{name}“ steht auf „Archiv bewahren“: Dort darf nichts verschoben, entfernt oder gelöscht werden.",
+  "organize.source_preserved": "Die Quelle {name} steht auf „Archiv bewahren“: Ihre Ordner werden nicht umsortiert.",
+  "sources.unknown_mode": "Unbekannter Modus.",
+  "main.preserved_skipped": "{n} Bilder aus Quellen mit „Archiv bewahren“ wurden nicht verschoben; sie bleiben als „Nicht übernehmen“ vermerkt."
 }
