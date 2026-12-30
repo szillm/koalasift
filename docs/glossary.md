@@ -30,7 +30,14 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Delete permanently | Endgültig löschen | Emptying the cleanup folder |
 | Videos | Videos | Page with all videos: filters, playback, review basket |
 | Organize | Einsortieren | Step 2 (events, albums, folder structure) |
-| Coming soon | Demnächst | Planned areas |
+| Event | Ereignis | Pictures taken close together (time gap, GPS jump), with place, scene and persons |
+| Album | Album | Virtual list of pictures (by content); nothing is moved |
+| Folder structure | Ordnerstruktur | Moving the pictures of each event into folders from a template |
+| Suggested additions | Vorgeschlagene Bilder | Undated pictures that probably belong to an event (with confidence) |
+| Without date / undated | Ohne Datum | Picture without a capture date in its metadata |
+| Template | Vorlage | Folder pattern such as `{year}/{date} {event}` |
+| Base folder | Basisordner | Folder of the target source below which the structure is created |
+| Coming soon | Demnächst | Planned parts (e.g. album export) |
 | More | Weitere | Navigation section after the two steps (videos) |
 | Log | Protokoll | Action log |
 | Settings | Einstellungen | |

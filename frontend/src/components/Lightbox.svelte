@@ -5,6 +5,7 @@
   // collapsible column on the right (below the image on small screens). Toggle with the
   // button or "i"; the state is remembered. Arrows / swipe navigate, Escape closes,
   // wheel / double click / pinch zoom (the original is loaded when zoomed in).
+  import { storeSet } from '../lib/storage.js'
   import { srcLabel, isOffline, sourceOf } from '../lib/sources.svelte.js'
   import { onMount } from 'svelte'
   import { t } from '../lib/i18n.js'
@@ -36,7 +37,7 @@
       requestAnimationFrame(() => { sc.scrollTop = top; setTimeout(() => { if (Math.abs(sc.scrollTop - top) > 4) sc.scrollTop = top }, 400) })
     }
   })
-  $effect(() => { localStorage.setItem('ks-info', info ? '1' : '0') })
+  $effect(() => { storeSet('ks-info', info ? '1' : '0') })
   $effect(() => {               // preload neighbours once the user stops on a picture
     const at = index
     const imgs = []

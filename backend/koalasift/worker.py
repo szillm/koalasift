@@ -472,7 +472,7 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
                         "integrity", "severity", "analysis_ver", "integrity_detail",
                         "gray_fraction", "intact_fraction",
                         "sharpness", "jpeg_quality", "bpp", "thumb", "error",
-                        "media", "duration", "fps", "codec", "vhash"]
+                        "media", "duration", "fps", "codec", "vhash", "lat", "lon"]
                 res.setdefault("media", "image")
                 vals = [res.get(c) for c in cols]
                 con.execute(
@@ -812,7 +812,18 @@ def run_thumbs(job: Job) -> None:
     job.update(force=True, message=msg)
 
 
-RUNNERS = {"thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
+def run_geonames(job: Job) -> None:
+    from . import geo
+    geo.download(job)
+
+
+def run_events(job: Job) -> None:
+    """Build the events of the selection (Organize). Reads only the index and EXIF positions."""
+    from . import events
+    events.build(job.con, job)
+
+
+RUNNERS = {"geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
            "clipmodels": run_clipmodels, "classify": run_classify}
 
 

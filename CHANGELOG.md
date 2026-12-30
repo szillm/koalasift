@@ -6,6 +6,33 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.9.0] – 2026-12-31
+
+### Added
+- **Videos** (MP4, MOV, M4V, 3GP, AVI, MKV, WebM, MTS): scanned with the photos (duration,
+  resolution, codec, capture date, poster frame, frame fingerprints, quick integrity check via
+  FFmpeg in the image). Exact and visually similar duplicates (e.g. re-compressed WhatsApp
+  copies), hints for very short clips, screen recordings and forwarded WhatsApp clips, a Videos
+  page with filters and playback in the browser; removing, restoring and undo work like for
+  photos. Live Photo videos stay companions of their picture.
+- **Organize:**
+  - *Events* built from capture time and GPS (new event after a 4 h gap or a jump of more than
+    50 km), with place names from the optional GeoNames download (CC BY 4.0), scene, people and
+    an automatic title that can be renamed; suggestions for undated pictures with a confidence.
+  - *Albums*: virtual collections from an event or a selection; nothing is moved.
+  - *Folder structure*: template such as `{year}/{date} {event}`, preview of all moves with
+    conflicts, applied as one undoable batch (dry run shows the plan only).
+- Review mode: the review basket area below the big view uses its height (as many rows as fit),
+  can be resized with a splitter, collapsed to a slim bar with both counts, and offers small /
+  medium / large previews; remembered per browser.
+
+### Changed
+- Releases: only tags with a suffix (`-beta.N`, `-rc.N`, `-alpha`) are published as pre-releases;
+  plain version tags are regular releases and move the `latest` image tag.
+
+### Fixed
+- Pages no longer fail when the browser refuses to store settings (e.g. private windows).
+
 ## [0.8.2] – 2026-12-30
 
 First public release (beta).
@@ -47,4 +74,5 @@ First public release (beta).
   for pull requests, a trademark policy (TRADEMARKS.md), contributing guidelines, a code of
   conduct, a security policy and third-party notices (THIRD_PARTY_NOTICES.md).
 
+[0.9.0]: https://github.com/szillm/koalasift/releases/tag/v0.9.0
 [0.8.2]: https://github.com/szillm/koalasift/releases/tag/v0.8.2

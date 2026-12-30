@@ -79,8 +79,11 @@ Paths below `testuser/files/` (layout `nextcloud`):
 | `Fotos/Videos` | 6 | tiny H.264 MP4 clips (10 fps, 320×240, painted pans over the background photos): three normal clips with `creation_time` (6, 5 and 4 s; the 4 s one has a 90° rotation tag, i.e. 240×320 when shown), a very short 2 s clip, `Screen Recording YYYY-MM-DD at HH.MM.SS.mp4` (240×520, phone format, scrolling screenshots), and a clip cut off after 40 % (broken: decoding errors at the end) |
 | `Sicherung/Videos` | 1 | byte copy of `Fotos/Videos/VID_20220812_174205.mp4` (exact video duplicate) |
 | `WhatsApp Test` | 4 | WhatsApp cluster fixtures: quote picture as `WhatsApp Image … .jpeg`, cropped text post as `IMG-…-WA0001.jpg`, a quote picture detectable only by the folder name, a screenshot |
+| `Reisen/Portugal` | 15 | Organize fixtures (only `tests/e2e_organize.py` selects `Reisen`): a trip with phone EXIF and GPS, 8 photos in Lisbon from 2023-05-12 10:00 and 7 in Porto from 2023-05-15 11:00, two of each with persons (two events with place names) |
+| `Reisen/Portugal/Kamera` | 1 | another picture with the same file name as Lisbon #3 (name conflict in the folder structure) |
+| `Reisen/WhatsApp` | 4 | undated WhatsApp-like copies without EXIF: `IMG-<date>-WA0001.jpg` (Lisbon #2), `IMG-<date>-WA0002.jpg` (Porto #3), `Urlaubsbild.jpg` (Lisbon #5, no date in the name) and `IMG-20230513-WA0003.jpg`, a night picture that belongs to no event (suggested additions) |
 
-In total 440 pictures, 8 videos and the video part of one live photo. Five synthetic "persons" (see below) appear in about
+In total 460 pictures, 8 videos and the video part of one live photo. Five synthetic "persons" (see below) appear in about
 200 pictures with about 450 faces.
 
 ### regression.json

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { storeSet } from '../lib/storage.js'
   import Term from '../components/Term.svelte'
   // All images marked "reviewed" (already looked at in review mode). "Back to review"
   // lifts that mark; the image comes up in review mode again. The "keep" mark is separate
@@ -41,7 +42,7 @@
   $effect(() => {
     app.dataVersion
     const q = qs
-    localStorage.setItem('ks-reviewed', JSON.stringify({ folder, person, cat, sub, since, until }))
+    storeSet('ks-reviewed', JSON.stringify({ folder, person, cat, sub, since, until }))
     api.get('/api/reviewed?' + q).then((r) => { if (q === qs) data = r }).catch((e) => toast(e.message, { kind: 'error' }))
   })
   const filtered = $derived(!!(folder || person || cat || since || until))

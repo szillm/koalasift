@@ -46,7 +46,7 @@ class ExifTool:
 
     TAGS = [
         "-Make", "-Model", "-DateTimeOriginal", "-CreateDate", "-Software",
-        "-GPSLatitude", "-Orientation",
+        "-GPSLatitude", "-GPSLongitude", "-GPSLatitudeRef", "-GPSLongitudeRef", "-Orientation",
     ]
 
     def __init__(self) -> None:
@@ -96,6 +96,22 @@ def _clean(v) -> str | None:
         return None
     s = str(v).strip().strip("\x00").strip()
     return s or None
+
+
+def gps_of(ex: dict) -> tuple[float, float] | tuple[None, None]:
+    """Signed decimal degrees from exiftool -n output (the references give the hemisphere when
+    the values themselves are unsigned). (None, None) without a usable position."""
+    try:
+        lat, lon = float(ex.get("GPSLatitude")), float(ex.get("GPSLongitude"))
+    except (TypeError, ValueError):
+        return None, None
+    if str(ex.get("GPSLatitudeRef") or "").upper().startswith("S") and lat > 0:
+        lat = -lat
+    if str(ex.get("GPSLongitudeRef") or "").upper().startswith("W") and lon > 0:
+        lon = -lon
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+        return None, None
+    return round(lat, 6), round(lon, 6)
 
 
 def parse_exif_date(v) -> str | None:
@@ -280,6 +296,7 @@ def analyze(path: str, thumbs_dir: str, gray_min_fraction: float = 0.04) -> dict
     res["software"] = _clean(ex.get("Software"))
     res["taken_at"] = parse_exif_date(ex.get("DateTimeOriginal")) or parse_exif_date(ex.get("CreateDate"))
     res["has_gps"] = 1 if ex.get("GPSLatitude") not in (None, "", 0) else 0
+    res["lat"], res["lon"] = gps_of(ex)
     try:
         res["orientation"] = int(ex.get("Orientation") or 1)
     except (TypeError, ValueError):

@@ -5,6 +5,7 @@
   // zoom (wheel, double click, pinch, drag apply to both). Candidates with their visual
   // similarity are listed below (all of them, coloured by similarity). Candidates under the
   // threshold can be chosen too; the page asks for a confirmation before replacing.
+  import { storeSet } from '../lib/storage.js'
   import { srcLabel } from '../lib/sources.svelte.js'
   import { t } from '../lib/i18n.js'
   import { thumbUrl } from '../lib/api.js'
@@ -22,7 +23,7 @@
   let scale = $state(1), tx = $state(0), ty = $state(0)
   let info = $state(localStorage.getItem('ks-cmp-info') === '1')
   let left = $state()
-  $effect(() => { localStorage.setItem('ks-cmp-info', info ? '1' : '0') })
+  $effect(() => { storeSet('ks-cmp-info', info ? '1' : '0') })
   $effect(() => { detail.file.id; scale = 1; tx = 0; ty = 0 })
 
   const pct = (s) => (s == null ? '–' : `${Math.round(s * 100)} %`)

@@ -611,10 +611,11 @@ EN_DIRS = {"Fotos": "Photos", "Handy": "Phone", "Kaputt": "Broken", "Event": "Ev
            "Handy Kopie": "Phone copy", "OneDrive Event": "OneDrive Event", "Dropbox": "Dropbox", "Bilder": "Pictures",
            "Screenshots": "Screenshots", "Regression": "Regression", "Ersatz": "Replacements", "Heil": "Healthy",
            "Unsicher Test": "Unsure test", "Original": "Original", "Kopie": "Copy", "WhatsApp Test": "WhatsApp test",
-           "Videos": "Videos"}
+           "Videos": "Videos", "Reisen": "Travels", "Portugal": "Portugal", "Kamera": "Camera",
+           "WhatsApp": "WhatsApp"}
 EN_FILES = (("Foto ", "Photo "), ("Hintergrund ", "Background "), ("Logo Entwurf", "Logo draft"),
             ("Spruch ", "Quote "), ("Notizen", "Notes"), ("Dokument", "Document"), ("Flasche", "Bottle"),
-            ("Nachtaufnahme", "Night shot"), ("Serie Foto ", "Series photo "))
+            ("Nachtaufnahme", "Night shot"), ("Serie Foto ", "Series photo "), ("Urlaubsbild", "Holiday picture"))
 
 
 def en_name(part: str) -> str:
@@ -1008,6 +1009,7 @@ class Library:
         self.unsure()
         self.whatsapp_test()
         self.videos()
+        self.travels()
 
     # ------------------------------------------------------------------ Fotos/Handy + Sicherung/Handy Kopie
     def handy(self) -> None:
@@ -1476,6 +1478,56 @@ class Library:
         set_time(self.path(rel), clips[0][0] + dt.timedelta(days=1))
         self.note(rel, kind="video-whatsapp", media="video", similar_to=a, video_hints=["whatsapp"],
                   taken_at=clips[0][0].replace(hour=0, minute=0, second=0).isoformat())
+
+    # ------------------------------------------------------------------ Reisen (events, places, undated copies)
+    def travels(self) -> None:
+        """Organize fixtures in their own top folder (other suites never select it): a trip with
+        GPS positions in two real cities three days apart (two events with place names), a
+        second picture with the same file name (conflict in the folder structure), and undated
+        WhatsApp-like copies (suggested additions) plus one undated picture that fits nothing."""
+        r = rng_for("travels")
+        trip = ("Reisen", "Portugal")
+        stops = [  # first picture, number, city centre
+            (dt.datetime(2023, 5, 12, 10, 0, 0), 8, (38.7223, -9.1393)),    # Lisbon
+            (dt.datetime(2023, 5, 15, 11, 0, 0), 7, (41.1496, -8.6110)),    # Porto
+        ]
+        persons = list(FACES)
+        self.trip_files: list[list[tuple[str, Image.Image, dt.datetime]]] = []
+        for k, (when, n, (la, lo)) in enumerate(stops):
+            files = []
+            for i in range(n):
+                when += dt.timedelta(minutes=r.randint(15, 40), seconds=r.randint(0, 59))
+                gps = (la + r.uniform(-0.01, 0.01), lo + r.uniform(-0.01, 0.01))
+                if i in (1, 4):
+                    im, faces = people_scene(self.faces, 7000 + k * 20 + i, 1600, 1200, persons[:2])
+                else:
+                    im, faces = landscape(7000 + k * 20 + i, 1600, 1200, palette="nature" if i % 2 else None), []
+                rel = self.rel(*trip, f"IMG_{when:%Y%m%d_%H%M%S}.jpg")
+                save_jpeg(im, self.path(rel), when, PHONE, 90, gps)
+                self.note(rel, kind="trip", event=k, gps=list(gps), faces=faces)
+                files.append((rel, im, when))
+            self.trip_files.append(files)
+        # same file name as a Lisbon picture, another picture (conflict in the target folder)
+        rel0, _im0, when0 = self.trip_files[0][2]
+        when = when0 + dt.timedelta(minutes=1)
+        rel = self.rel("Reisen", "Portugal", "Kamera", rel0.rsplit("/", 1)[-1])
+        save_jpeg(landscape(7090, 1600, 1200), self.path(rel), when, CAMERA, 90, (stops[0][2][0], stops[0][2][1]))
+        self.note(rel, kind="trip", event=0, same_name_as=rel0)
+        # undated copies (no EXIF): two with a WhatsApp date, one without, one that fits no event
+        wa = ("Reisen", "WhatsApp")
+        copies = [
+            (f"IMG-{self.trip_files[0][1][2]:%Y%m%d}-WA0001.jpg", self.trip_files[0][1], 0),
+            (f"IMG-{self.trip_files[1][2][2]:%Y%m%d}-WA0002.jpg", self.trip_files[1][2], 1),
+            (L("Urlaubsbild.jpg", "Holiday picture.jpg"), self.trip_files[0][4], 0),
+        ]
+        for name, (src_rel, im, when), k in copies:
+            rel = self.rel(*wa, name)
+            save_jpeg(whatsapp(im, 1280), self.path(rel), when + dt.timedelta(days=1), exif=False, q=78)
+            self.note(rel, kind="undated-copy", event=k, similar_to=src_rel, undated=True)
+        rel = self.rel(*wa, "IMG-20230513-WA0003.jpg")
+        save_jpeg(whatsapp(landscape(7095, 1600, 1200, palette="night"), 1280), self.path(rel),
+                  dt.datetime(2023, 5, 13, 20, 0, 0), exif=False, q=78)
+        self.note(rel, kind="undated", event=None, undated=True)
 
 
 def main() -> None:

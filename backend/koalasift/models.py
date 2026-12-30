@@ -6,6 +6,7 @@ Everything KoalaSift downloads or caches lives below the data folder:
 
 * data/models/buffalo_l   face detection + recognition (InsightFace buffalo_l, ONNX)
 * data/models/clip        image classification (CLIP ViT-B/32, quantized ONNX + tokenizer)
+* data/models/geonames    place names for events (GeoNames cities15000, CC BY 4.0)
 * data/cache              HOME, XDG/HF/torch/pip caches and TMPDIR of the containers
                           (set in docker/entrypoint.py; KoalaSift itself does not use them)
 """
@@ -15,7 +16,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import classify, faces
+from . import classify, faces, geo
 from .config import settings
 from .i18n import tr
 
@@ -24,6 +25,7 @@ MODELS = {
     "faces": {"label": "models.faces_label", "licence": "models.non_commercial",
               "jobs": ("faces", "models")},
     "clip": {"label": "models.clip_label", "licence": "MIT", "jobs": ("classify", "clipmodels")},
+    "geonames": {"label": "models.geonames_label", "licence": "CC BY 4.0", "jobs": ("geonames", "events")},
 }
 
 
@@ -33,6 +35,8 @@ def _paths(key: str) -> list[Path]:
         return [d, d.parent / "buffalo_l.zip.part"]
     if key == "clip":
         return [classify.model_dir()]
+    if key == "geonames":
+        return [geo.data_dir()]
     if key == "cache":
         c = settings.data_dir / "cache"
         # the per-service temp folders are in use while the containers run
@@ -56,7 +60,7 @@ def size_of(p: Path) -> int:
 def listing() -> list[dict]:
     out = []
     for key, m in MODELS.items():
-        present = faces.models_present() if key == "faces" else classify.models_present()
+        present = {"faces": faces.models_present, "clip": classify.models_present, "geonames": geo.present}[key]()
         out.append({"key": key, "label": tr(m["label"]), "licence": tr(m["licence"]), "present": present,
                     "path": "data/models/" + _paths(key)[0].name,
                     "bytes": sum(size_of(p) for p in _paths(key) if p.exists())})
@@ -77,6 +81,8 @@ def delete(key: str) -> int:
             p.unlink()
     if key == "faces":
         faces._Models._inst = None
+    if key == "geonames":
+        geo._Cities._inst = None
     return freed
 
 

@@ -11,6 +11,7 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import ActionBar from '../components/ActionBar.svelte'
+  import AlbumPick from '../components/AlbumPick.svelte'
   import Icon from '../components/Icon.svelte'
   import { personFilter, withPerson } from '../lib/person.svelte.js'
 
@@ -65,6 +66,7 @@
   <ActionBar count={selected.size} onclear={() => selected.clear()}>
     <button class="btn success" onclick={() => keep([...selected])}><Icon name="check" size={18} />{t('common.keep')}</button>
     <button class="btn danger" onclick={() => remove([...selected])}><Icon name="cleanup" size={18} />{t('common.remove')}</button>
+    <AlbumPick ids={[...selected]} />
   </ActionBar>
   </div>
 

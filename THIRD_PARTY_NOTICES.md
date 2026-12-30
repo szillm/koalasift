@@ -21,6 +21,14 @@ the user starts the corresponding feature, into `/data/models`.
 The InsightFace models may not be used commercially without a license from InsightFace.
 KoalaSift shows this notice before the first download. KoalaSift works fully without them.
 
+## Data (not included, optional download)
+
+| Feature | Data | Source | License |
+|---|---|---|---|
+| Place names of events | GeoNames *cities15000* (cities with more than 15,000 inhabitants), converted to `/data/models/geonames/cities15000.npz` | [download.geonames.org/export/dump](https://download.geonames.org/export/dump/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), © GeoNames ([geonames.org](https://www.geonames.org/)) |
+
+The city list is downloaded only when the user presses the button on the **Events** page.
+
 ## System components in the image
 
 | Component | License |

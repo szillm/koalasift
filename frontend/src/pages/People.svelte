@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { storeSet } from '../lib/storage.js'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
@@ -33,7 +34,7 @@
   $effect(() => { app.dataVersion; api.get('/api/faces/status').then((r) => (status = r)) })
   $effect(() => {
     app.dataVersion
-    localStorage.setItem('ks-people-show', show)
+    storeSet('ks-people-show', show)
     api.get(`/api/persons?show=${show}`).then((r) => (persons = r.items))
   })
 

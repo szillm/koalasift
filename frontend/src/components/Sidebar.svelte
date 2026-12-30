@@ -10,8 +10,7 @@
   import { api } from '../lib/api.js'
 
   let { onnavigate } = $props()
-  // The whole flow: first clean up, then sort in. Planned areas ("Coming soon") are greyed out
-  // but open an info page; they can be hidden in the settings.
+  // The whole flow: first clean up, then sort in.
   const sections = [
     { title: 'nav.section_clean', items: [
       { id: 'overview', icon: 'overview' },
@@ -26,10 +25,10 @@
       { id: 'kept', icon: 'shield' },
       { id: 'cleanup', icon: 'cleanup' },
     ] },
-    { title: 'nav.section_sort', soon: true, items: [
-      { id: 'events', icon: 'calendar', soon: true },
-      { id: 'albums', icon: 'album', soon: true },
-      { id: 'structure', icon: 'tree', soon: true },
+    { title: 'nav.section_sort', items: [
+      { id: 'events', icon: 'calendar' },
+      { id: 'albums', icon: 'album' },
+      { id: 'structure', icon: 'tree' },
     ] },
     { title: 'nav.section_more', items: [
       { id: 'videos', icon: 'video' },
@@ -39,7 +38,6 @@
     { id: 'log', icon: 'log' },
     { id: 'settings', icon: 'settings' },
   ]
-  const showSoon = $derived(app.me?.show_soon !== false)
   const active = $derived(route.page === 'folder' ? 'folders' : route.page === 'person' ? 'people' : route.page)
   const job = $derived(app.job)
   let basket = $state(0)
@@ -56,25 +54,22 @@
     <span class="wordmark"><b>Koala</b><span>Sift</span></span>
   </a>
   <nav data-testid="nav">
-    {#each sections.filter((sec) => showSoon || !sec.soon) as sec}
-      <div class="sec" class:soon={sec.soon} data-testid={sec.soon ? 'nav-soon-section' : 'nav-section'}>
-        <span>{t(sec.title)}</span>{#if sec.soon && sec.title === 'nav.section_sort'}<span class="soon-tag">{t('nav.soon')}</span>{/if}
-      </div>
+    {#each sections as sec}
+      <div class="sec" data-testid="nav-section"><span>{t(sec.title)}</span></div>
       {#each sec.items as it}{@render link(it)}{/each}
     {/each}
     <div class="sep"></div>
     {#each tools as it}{@render link(it)}{/each}
   </nav>
   {#snippet link(it)}
-    <a href={`#/${it.id}`} class:active={active === it.id} class:soon={it.soon} onclick={onnavigate} data-testid={`nav-${it.id}`}>
+    <a href={`#/${it.id}`} class:active={active === it.id} onclick={onnavigate} data-testid={`nav-${it.id}`}>
       <Icon name={it.icon} />
       <span>{t('nav.' + it.id)}</span>
-      {#if it.soon}<span class="soon-tag">{t('nav.soon')}</span>{/if}
       {#if it.id === 'basket' && basket}<span class="count" data-testid="basket-count">{num(basket)}</span>{/if}
     </a>
   {/snippet}
   {#if running}
-    <a class="job" href={['faces', 'models'].includes(job.kind) ? '#/people' : ['classify', 'clipmodels'].includes(job.kind) ? '#/suggestions' : '#/folders'} onclick={onnavigate}>
+    <a class="job" href={['faces', 'models'].includes(job.kind) ? '#/people' : ['classify', 'clipmodels'].includes(job.kind) ? '#/suggestions' : ['events', 'geonames'].includes(job.kind) ? '#/events' : '#/folders'} onclick={onnavigate}>
       <div class="row small"><span class="dot" class:paused={job.status !== 'running'}></span>
         {t('scan.kind.' + job.kind)} · {t('scan.status.' + job.status)}</div>
       {#if job.total}
@@ -98,15 +93,10 @@
     color: var(--text-2); font-size: 0.95rem; transition: background .15s, color .15s; }
   nav a:hover { background: var(--surface); color: var(--text); text-decoration: none; }
   nav a.active { background: var(--ks-surface); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--ks-anthrazit); }
-  nav a.soon { opacity: .55; }
-  nav a.soon.active { opacity: .8; }
   .sec { display: flex; align-items: center; gap: 8px; margin: 14px 0 4px; padding: 0 2px 0 14px; font-size: .72rem; font-weight: 600;
     letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .sec:first-child { margin-top: 0; }
-  .sec.soon { opacity: .7; }
-  .sec .soon-tag { text-transform: none; letter-spacing: 0; font-weight: 500; }
   .sep { height: 1px; background: var(--border); margin: 12px 0 8px 14px; }
-  .soon-tag { margin-left: auto; font-size: .7rem; background: var(--surface-3); padding: 1px 7px; border-radius: 999px; color: var(--muted); }
   .count { margin-left: auto; font-size: .75rem; background: var(--surface-3); padding: 1px 8px; border-radius: 999px; color: var(--text); }
   .job { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; color: var(--text); }
   .job:hover { text-decoration: none; border-color: var(--ks-muted); }

@@ -296,7 +296,7 @@ def remove_files(ids: list[int], reason: str, label: str, dry_run: bool,
 _ANALYSIS_COLS = ["sha256", "format", "width", "height", "phash", "dhash", "rh25", "rh50", "rh75",
                   "make", "model", "taken_at", "software", "has_gps", "orientation", "integrity",
                   "severity", "analysis_ver", "integrity_detail", "gray_fraction", "intact_fraction",
-                  "sharpness", "jpeg_quality", "bpp", "thumb", "duration", "fps", "codec", "vhash"]
+                  "sharpness", "jpeg_quality", "bpp", "thumb", "duration", "fps", "codec", "vhash", "lat", "lon"]
 
 
 def _restore_analysis(con, file_id: int, values: dict, path) -> None:
@@ -500,6 +500,56 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
     return {"dry_run": False, "batch_id": batch, "plan": plan}
 
 
+# ---------------------------------------------------------------- organize (folder structure)
+def _relocate_row(con, file_id: int, old: str, new: str) -> None:
+    """The file at ``old`` now lives at ``new``: move its index entry and the decisions stored
+    by path. A stale entry at the new path (e.g. a file that was there and is gone) is dropped."""
+    with tx(con):
+        con.execute("DELETE FROM files WHERE path=? AND id != ? AND status != 'present'", (new, file_id))
+        con.execute("UPDATE files SET path=?, folder=?, name=? WHERE id=?",
+                    (new, posixpath.dirname(new), posixpath.basename(new), file_id))
+        for table in ("st.file_flags", "st.review_bin"):
+            con.execute(f"UPDATE OR REPLACE {table} SET path=? WHERE path=?", (new, old))
+
+
+def organize_files(moves: list[dict], allowed_new: set[str], label: str) -> dict:
+    """Carry out the moves of a folder structure plan (organize.plan) as one batch.
+
+    allowed_new: target folders below the selected base folder (checked by the caller); they
+    are writable in addition to the selected folders."""
+    from .scope import recompute_scope
+    con = get_con()
+    allowed = included_folders(con) | allowed_new
+    done, errors = [], []
+    with _lock:
+        batch = _new_batch(con, label, "organize")
+        for m in moves:
+            extra = {"file_id": m["file_id"]}
+            if m.get("companion"):
+                extra.update(companion_src=m["companion"], companion_dst=m["companion_dst"])
+            aid = _plan(con, batch, "organize", m["src"], m["dst"], M("actions.reason_organized"), extra)
+            try:
+                f = _load_files(con, [m["file_id"]])
+                if not f or f[0]["path"] != m["src"] or f[0]["status"] != "present":
+                    raise ActionError(M("actions.not_in_index_path", path=m["src"]))
+                _move(m["src"], m["dst"], allowed)
+                if m.get("companion"):
+                    try:
+                        _move(m["companion"], m["companion_dst"], allowed)
+                    except Exception as e:      # keep picture and video together
+                        _move(m["dst"], m["src"], allowed | {posixpath.dirname(m["src"])})
+                        raise ActionError(M("actions.live_video_failed", error=raw_message(e)))
+                _relocate_row(con, m["file_id"], m["src"], m["dst"])
+                _finish(con, aid, "done")
+                _occ_add(con, m["src"], m["dst"])
+                done.append(m)
+            except Exception as e:
+                _finish(con, aid, "failed", raw_message(e))
+                errors.append({"id": m["file_id"], "path": m["src"], "error": str(e)})
+        recompute_scope(con)
+    return {"dry_run": False, "batch_id": batch, "done": done, "errors": errors}
+
+
 # ---------------------------------------------------------------- undo
 def undo_action(action_id: int) -> dict:
     con = get_con()
@@ -507,7 +557,7 @@ def undo_action(action_id: int) -> dict:
         a = con.execute("SELECT * FROM st.actions WHERE id=?", (action_id,)).fetchone()
         if not a:
             raise ActionError(M("actions.action_not_found"))
-        if a["status"] != "done" or a["kind"] not in ("move", "replace", "reset"):
+        if a["status"] != "done" or a["kind"] not in ("move", "replace", "reset", "organize"):
             raise ActionError(M("actions.cannot_undo"))
         extra = json.loads(a["extra"] or "{}")
         if a["kind"] == "reset":   # review reset: only flags, no files
@@ -523,7 +573,20 @@ def undo_action(action_id: int) -> dict:
         uid = _plan(con, a["batch_id"], "undo", a["dst"], a["src"],
                     M("actions.undo_reason", id=str(action_id)), {"undo_of": action_id}, undo_of=action_id)
         try:
-            if a["kind"] == "move":
+            if a["kind"] == "organize":       # back to the old folder, index entry with it
+                if os.path.lexists(abs_path(a["src"])):
+                    raise ActionError(M("actions.orig_taken", path=a['src']))
+                _move(a["dst"], a["src"], allowed | {posixpath.dirname(a["dst"])})
+                if extra.get("companion_dst"):
+                    try:
+                        _move(extra["companion_dst"], extra["companion_src"], allowed | {posixpath.dirname(a["dst"])})
+                    except Exception as e:
+                        _finish(con, uid, "done", M("actions.undo_video_failed", error=raw_message(e)))
+                if extra.get("file_id"):
+                    _relocate_row(con, extra["file_id"], a["dst"], a["src"])
+                from .scope import recompute_scope
+                recompute_scope(con)
+            elif a["kind"] == "move":
                 if os.path.lexists(abs_path(a["src"])):
                     raise ActionError(M("actions.orig_taken", path=a['src']))
                 _move(a["dst"], a["src"], allowed)
@@ -566,7 +629,7 @@ def undo_action(action_id: int) -> dict:
 def undo_batch(batch_id: int) -> dict:
     con = get_con()
     ids = [r[0] for r in con.execute(
-        "SELECT id FROM st.actions WHERE batch_id=? AND status='done' AND kind IN ('move','replace','reset') "
+        "SELECT id FROM st.actions WHERE batch_id=? AND status='done' AND kind IN ('move','replace','reset','organize') "
         "ORDER BY id DESC", (batch_id,))]
     ok, errors = 0, []
     for i in ids:

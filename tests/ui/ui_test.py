@@ -8,7 +8,6 @@ Env: KS_URL, KS_USER, KS_PASS, KS_SHOTS (screenshot dir, default /out),
 Usage (inside koalasift-uitest:local):
     python ui_test.py
 """
-import json
 import os
 import re
 import sys
@@ -684,8 +683,8 @@ def fast_clicks(page):
 
 
 def nav_soon(page):
-    """Navigation shows the whole flow (clean up, then sort in); planned areas are greyed out,
-    open an info page without functions and can be hidden in the settings."""
+    """Navigation shows the whole flow (clean up, then sort in); all areas are real pages,
+    nothing is greyed out as planned any more."""
     page.goto(URL + "/#/overview")
     page.reload()
     page.wait_for_selector('[data-testid="nav"]')
@@ -696,9 +695,9 @@ def nav_soon(page):
     order = page.locator('[data-testid="nav"] a').evaluate_all("els => els.map(e => e.dataset.testid.slice(4))")
     check("nav: order of the flow", order == ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
                                               "reviewed", "kept", "cleanup", "events", "albums", "structure", "videos", "log", "settings"], str(order))
-    soon = page.locator('[data-testid="nav-events"]')
-    check("nav: planned entries greyed out with a 'Demnächst' tag", float(soon.evaluate("e => getComputedStyle(e).opacity")) < 0.8
-          and "Demnächst" in soon.inner_text())
+    ev = page.locator('[data-testid="nav-events"]')
+    check("nav: sort-in entries are active, no 'Demnächst' tag", float(ev.evaluate("e => getComputedStyle(e).opacity")) > 0.9
+          and "Demnächst" not in page.locator('[data-testid="nav"]').inner_text())
     flow = page.locator('[data-testid="flow"] .step')
     check("overview: flow as steps (Einlesen → Prüfen → Aussortieren → Endgültig löschen → Einsortieren)",
           [x.split("\n")[1] if "\n" in x else x for x in flow.all_inner_texts()][:4] == ["Einlesen", "Prüfen", "Aussortieren", "Endgültig löschen"]
@@ -706,33 +705,17 @@ def nav_soon(page):
     fl = page.request.get(URL + "/api/flow").json()
     check("overview: progress 'x von y gesichtet'", page.locator('[data-testid="flow-reviewed"]').inner_text()
           == f"{fl['reviewed']:,} von {fl['images']:,} gesichtet".replace(",", "."), page.locator('[data-testid="flow-reviewed"]').inner_text())
+    check("overview: step 'Einsortieren' shows events and albums", page.locator('[data-testid="flow-organize-n"]').inner_text()
+          == f"{fl['events']} Ereignisse, {fl['albums']} Alben", page.locator('[data-testid="flow-organize-n"]').inner_text())
     shot(page, "23-overview-flow")
-    for pid, word in (("events", "GPS"), ("albums", "Immich"), ("structure", "Rückgängig")):
+    for pid in ("events", "albums", "structure"):
         page.locator(f'[data-testid="nav-{pid}"]').click()
-        page.wait_for_selector(f'[data-testid="soon-page"][data-page="{pid}"]')
-        txt = page.locator('[data-testid="soon-page"]').inner_text()
-        check(f"soon page '{pid}': explains the plan, no buttons", word in txt
-              and page.locator(".page button, .page input, .page select").count() == 0, txt[:80])
-    shot(page, "23-soon-events")
+        page.wait_for_selector(f'[data-testid="{pid}-page"]')
+        check(f"page '{pid}': real page instead of a 'coming soon' note", page.locator('[data-testid="soon-page"]').count() == 0)
     page.goto(URL + "/#/settings")
-    page.wait_for_selector('[data-testid="pref-show-soon"]')
-    try:
-        check("settings: 'Demnächst' shown by default", page.locator('[data-testid="pref-show-soon"]').is_checked())
-        page.locator('[data-testid="pref-show-soon"]').uncheck()
-        page.wait_for_timeout(800)
-        check("settings: switch hides the planned entries", page.locator('[data-testid="nav-soon-section"]').count() == 0
-              and page.locator('[data-testid="nav-events"]').count() == 0 and page.locator('[data-testid="nav-settings"]').count() == 1
-              and page.locator('[data-testid="nav-videos"]').count() == 1)
-        page.goto(URL + "/#/overview")
-        page.wait_for_selector('[data-testid="flow"]')
-        check("settings: switch also hides the planned step on the overview", page.locator('[data-testid="flow-organize"]').count() == 0)
-        page.reload()
-        page.wait_for_selector('[data-testid="nav"]')
-        check("settings: the choice survives a reload", page.locator('[data-testid="nav-events"]').count() == 0)
-    finally:
-        page.request.put(URL + "/api/prefs", data=json.dumps({"show_soon": True}), headers={"Content-Type": "application/json", "X-KoalaSift": "1"})
-    page.reload()
-    page.wait_for_selector('[data-testid="nav-events"]')
+    page.wait_for_selector('[data-testid="pref-events-gap"]')
+    check("settings: event settings instead of the 'Demnächst' switch", page.locator('[data-testid="pref-show-soon"]').count() == 0
+          and page.locator('[data-testid="pref-events-km"]').count() == 1 and page.locator('[data-testid="pref-events-min"]').count() == 1)
 
 
 def v46_ui(page):

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (c) 2026 szillm
 // Sources ("libraries"): source name in front of every path, and the global source filter.
+import { storeSet } from './storage.js'
 import { app } from './state.svelte.js'
 
 const saved = localStorage.getItem('ks-src')
@@ -10,7 +11,7 @@ export const sourceFilter = $state({ prefix: saved === null ? null : saved })
 export function setSource(prefix) {
   sourceFilter.prefix = prefix ?? null
   if (prefix === null || prefix === undefined) localStorage.removeItem('ks-src')
-  else localStorage.setItem('ks-src', prefix)
+  else storeSet('ks-src', prefix)
   app.dataVersion++                      // every page reloads its list
 }
 

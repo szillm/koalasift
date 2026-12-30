@@ -4,6 +4,7 @@
   // All videos of the folder selection: filter by hint (very short, screen recording,
   // forwarded WhatsApp clip, duplicate / similar copy), play in the big view, decide via
   // the shared review basket like for images.
+  import { storeSet } from '../lib/storage.js'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
@@ -26,7 +27,7 @@
   $effect(() => {
     app.dataVersion
     const f = filter
-    localStorage.setItem('ks-videos-filter', f)
+    storeSet('ks-videos-filter', f)
     api.get(`/api/videos?filter=${f}`).then((r) => {
       if (f !== filter) return
       const next = { ...r, _f: f }

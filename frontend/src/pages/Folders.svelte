@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { storeSet } from '../lib/storage.js'
   import Term from '../components/Term.svelte'
   import { intlLocale, t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
@@ -33,7 +34,7 @@
   function changed() { version++; load() }
 
   $effect(() => { app.dataVersion; load() })
-  $effect(() => { localStorage.setItem('ks-hide-empty', hideEmpty ? '1' : '0') })
+  $effect(() => { storeSet('ks-hide-empty', hideEmpty ? '1' : '0') })
   // reload after a listing or scan finished
   let lastStatus = null
   $effect(() => {

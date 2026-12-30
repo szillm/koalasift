@@ -6,7 +6,7 @@ English: [README.md](README.md)
 
 *Selbst gehostetes Aufräum-Werkzeug für große Fotosammlungen: kaputte Bilder, Dubletten und Überflüssiges finden und sicher aufräumen. Läuft lokal in Docker, ohne Cloud-Dienste.*
 
-**Version 0.8.2 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
+**Version 0.9.0 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
 
 ![Kaputtes Bild neben der heilen Kopie](docs/screenshots/compare.png)
 
@@ -24,6 +24,7 @@ KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS
 - [Bilderordner und Laufwerke](#bilderordner-und-laufwerke)
 - [Nextcloud](#nextcloud)
 - [Videos](#videos)
+- [Einsortieren](#einsortieren)
 - [Optionale KI-Funktionen](#optionale-ki-funktionen)
 - [Sicherheit](#sicherheit)
 - [Update, Sicherung, Deinstallation](#update-sicherung-deinstallation)
@@ -42,6 +43,7 @@ Ausführliche Anleitung (NAS, Docker Desktop, Laufwerke, Reverse Proxy, alle Ein
 - **Personen** (optional): lokale Gesichtserkennung auf der CPU; Personen benennen, zusammenführen und als wichtig markieren, damit ihre Bilder überall geschützt sind.
 - **Durchklicken:** Bild für Bild mit der Tastatur (`K` = **Bleibt**, `Entf` = **Wird entfernt**). Ein Filmstreifen fasst **Serien** zusammen (kurz nacheinander aufgenommen): „Bestes behalten, Rest entfernen“.
 - **Videos:** eigene Seite mit Filtern (sehr kurz, Bildschirmaufnahmen, WhatsApp-Clips, Dubletten); Abspielen im Browser, behalten oder aussortieren wie Fotos. Siehe [Videos](#videos).
+- **Einsortieren:** Ereignisse aus Datum und GPS, Vorschläge für Bilder ohne Datum, virtuelle Alben und eine Ordnerstruktur nach Vorlage, mit Vorschau und Rückgängig. Siehe [Einsortieren](#einsortieren).
 - **Sammelkorb:** Alle Entscheidungen werden erst gesammelt und nur auf Knopfdruck ausgeführt.
 - Seite **Aufräumen:** alles im Aufräum-Ordner mit Herkunft, Grund, Zeit und Größe; **Wiederherstellen** oder **Endgültig löschen** (doppelte Bestätigung).
 - **Sicherheit:** **Probelauf** als Standard, **Rückgängig** pro Aktion und Stapel, **Protokoll** (JSON/CSV), Hinweis auf ein Backup vor der ersten echten Änderung, Verschieben erhält Eigentümer, Rechte und Änderungszeit. Live Photos: Die passende `.MOV`/`.MP4` wandert immer mit.
@@ -71,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Danach `http://<IP>:8765` öffnen und mit den [ersten Schritten](#erste-schritte) weitermachen.
 
-Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.8.2`.
+Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.9.0`.
 
 ## Docker Compose
 
@@ -191,6 +193,17 @@ Pro Video speichert der Scan Länge, Auflösung (Drehung berücksichtigt), Bildr
 
 Dafür enthält das Image FFmpeg; auf dem Host muss nichts installiert werden. Der Browser spielt die Originaldatei ab; die meisten Browser können H.264/H.265 in MP4 und MOV, bei anderen Formaten ist eventuell nur das Vorschaubild zu sehen.
 
+## Einsortieren
+
+Der zweite Teil des Ablaufs, nach dem Aufräumen: **Ereignisse**, **Alben** und **Ordnerstruktur** in der Navigation.
+
+- **Ereignisse:** KoalaSift fasst die datierten Bilder der ausgewählten Ordner zu Ereignissen zusammen. Ein neues Ereignis beginnt nach einer Lücke von 4 Stunden oder einem Sprung von mehr als 50 km zwischen GPS-Positionen; Gruppen mit weniger als 3 Bildern sind keine Ereignisse (alle drei Werte unter **Einstellungen** änderbar). Jedes Ereignis zeigt ein Titelbild, den Zeitraum, den Ort (mit der optionalen Städteliste unten), die erkannten Personen und eine Szene wie *Strand* oder *Hochzeit* (mit dem optionalen CLIP-Modell). Ereignisse lassen sich umbenennen; der Name bleibt beim erneuten Bilden erhalten.
+- **Vorgeschlagene Bilder:** Bilder **ohne Datum** (z. B. per WhatsApp verschickt) werden einem Ereignis mit Sicherheit und Gründen vorgeschlagen: Datum im Dateinamen, nahezu gleiche Kopie eines Bildes des Ereignisses, sehr ähnliches Bild, gleiche Personen. Bestätigen oder ablehnen; KoalaSift merkt sich beides.
+- **Alben:** virtuelle Sammlungen; nichts wird verschoben oder kopiert. Aus einem Ereignis oder aus einer Auswahl anlegen (Knopf **Zum Album** in Ordneransichten), Bilder hinzufügen und herausnehmen. Ein Export nach Nextcloud/Immich ist geplant.
+- **Ordnerstruktur:** Bilder von Ereignissen nach einer **Vorlage** wie `{year}/{date} {event}` unterhalb eines **Basisordners** einsortieren. Die Vorschau zeigt jede Verschiebung und jede übersprungene Datei (Kopien in Sicherungsordnern, bereits einsortierte Dateien, Namenskonflikte); nichts wird überschrieben. Ausführen verschiebt die Dateien als ein Stapel, der sich im Protokoll rückgängig machen lässt. Ein Probelauf zeigt nur den Plan.
+
+**Ortsnamen** (optional): Für Orte die GeoNames-Städteliste *cities15000* (ca. 3 MB, CC BY 4.0) mit dem Knopf auf der Seite Ereignisse laden. Sie liegt in `/data/models/geonames` und lässt sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Ohne sie haben Ereignisse keine Ortsnamen; alles andere funktioniert.
+
 ## Optionale KI-Funktionen
 
 Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung (Knopf auf der jeweiligen Seite) nach `/data/models` geladen und lassen sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Alles andere funktioniert ohne sie.
@@ -199,6 +212,7 @@ Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung
 |---|---|---|---|
 | Vorschläge | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova | ca. 150 MB | MIT ([Model Card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
 | Personen | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
+| Ortsnamen von Ereignissen | GeoNames *cities15000* (Städteliste, kein Modell) | ca. 3 MB Download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
 
 Die gesamte Analyse läuft lokal auf der CPU; keine Bilder verlassen deinen Rechner.
 

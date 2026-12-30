@@ -13,6 +13,7 @@ This guide covers the details. The short version is in the [README](../README.md
 - [Building the image yourself](#building-the-image-yourself)
 - [First-run setup](#first-run-setup)
 - [Sources: folders and drives](#sources-folders-and-drives)
+- [Organize](#organize)
 - [The cleanup folder](#the-cleanup-folder)
 - [Nextcloud](#nextcloud)
 - [AI models](#ai-models)
@@ -220,6 +221,16 @@ Videos (`.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`) are scanned together with th
 
 The `.MOV`/`.MP4` part of a Live Photo (same name as a picture in the same folder) stays a companion of the picture and is not listed as a video. Videos are played by the browser from the original file (`/api/original/…`, with HTTP range requests, so seeking works); a reverse proxy must pass the `Range` header (all common ones do). Formats the browser cannot play show the poster frame.
 
+## Organize
+
+**Events**, **Albums** and **Folder structure** work on the scanned pictures of the selected folders; building events reads only the index (plus the GPS position of pictures scanned by an older version, read once with ExifTool).
+
+- **Events** are built with the button on the Events page (job "Build events"); build them again after a scan. Splitting: a gap of `events_gap_hours` (default 4 h) or a GPS jump of `events_gps_km` (default 50 km); fewer than `events_min_items` pictures (default 3) are no event. All three are under **Settings → Events**. Copies of the same picture appear once. Titles you give and confirmed or rejected suggestions are kept when events are rebuilt.
+- **Albums** are stored in the state database only (`data/state`); files are not touched.
+- **Folder structure** moves files only inside one writable source, below a base folder that is selected for the scan and not the cleanup folder. Placeholders of the template: `{year}`, `{month}`, `{date}`, `{event}`, `{place}`. Skipped: copies in folders with the role Backup, read-only sources, files already in place, and name conflicts (an existing file is never overwritten). Live Photo companions move along. The batch is logged and can be undone in the **Log**; folders that become empty are left in place. New folders appear in the folder tree after the next **Scan folders**. With Nextcloud sources, run the `occ files:scan` command shown on the **Cleanup** page afterwards.
+
+**Place names:** the button **Download place names** on the Events page downloads GeoNames *cities15000* (~3 MB zip, CC BY 4.0, © GeoNames) and stores a compact copy in `data/models/geonames` (~1 MB); delete it under **Settings → Models & storage**. An event gets the nearest city within 50 km of the centre of its GPS positions. `KS_GEONAMES_URL` sets a different download address (e.g. a local mirror).
+
 ## The cleanup folder
 
 - Removing an image never deletes it. It is moved to `_KoalaSift-Cleanup/<date>/<original path>` at the top of its source (Nextcloud: `<user>/files/_KoalaSift-Cleanup`). The name is the same in every language.
@@ -347,6 +358,7 @@ Set them with `-e` (`docker run`) or in `.env` (Compose). Settings such as dry r
 |---|---|
 | `KS_CLIP_MODEL_URL` | Other download address for the CLIP model |
 | `KS_FACE_MODEL_URL` | Other download address for the face model (`buffalo_l.zip`) |
+| `KS_GEONAMES_URL` | Other download address for the GeoNames city list (`cities15000.zip`) |
 
 ## Update
 
@@ -360,7 +372,7 @@ docker run -d --name koalasift ...    # same command as before
 docker compose pull && docker compose up -d
 ```
 
-Your data folder stays; index and decisions are kept. New versions are listed in the [CHANGELOG](../CHANGELOG.md). With a fixed version (`KS_IMAGE_TAG=0.8.2`) change the tag to update.
+Your data folder stays; index and decisions are kept. New versions are listed in the [CHANGELOG](../CHANGELOG.md). With a fixed version (`KS_IMAGE_TAG=0.9.0`) change the tag to update.
 
 ## Backup
 

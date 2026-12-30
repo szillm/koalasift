@@ -13,6 +13,7 @@ Diese Anleitung behandelt die Details. Die Kurzfassung steht in der [README](../
 - [Image selbst bauen](#image-selbst-bauen)
 - [Ersteinrichtung](#ersteinrichtung)
 - [Quellen: Ordner und Laufwerke](#quellen-ordner-und-laufwerke)
+- [Einsortieren](#einsortieren)
 - [Der Aufräum-Ordner](#der-aufräum-ordner)
 - [Nextcloud](#nextcloud)
 - [KI-Modelle](#ki-modelle)
@@ -220,6 +221,16 @@ Videos (`.mp4 .mov .m4v .3gp .avi .mkv .webm .mts`) werden zusammen mit den Foto
 
 Der `.MOV`/`.MP4`-Teil eines Live Photos (gleicher Name wie ein Bild im selben Ordner) bleibt Begleitdatei des Bildes und erscheint nicht als Video. Abgespielt wird im Browser direkt aus der Originaldatei (`/api/original/…`, mit HTTP-Range-Anfragen, Spulen funktioniert also); ein Reverse Proxy muss den `Range`-Header durchreichen (das tun alle üblichen). Formate, die der Browser nicht kann, zeigen das Vorschaubild.
 
+## Einsortieren
+
+**Ereignisse**, **Alben** und **Ordnerstruktur** arbeiten mit den eingelesenen Bildern der ausgewählten Ordner; das Bilden von Ereignissen liest nur den Index (dazu einmalig per ExifTool die GPS-Position von Bildern, die eine ältere Version eingelesen hat).
+
+- **Ereignisse** entstehen mit dem Knopf auf der Seite Ereignisse (Auftrag „Ereignisse bilden“); nach einem Scan erneut bilden. Trennung: eine Lücke von `events_gap_hours` (Standard 4 h) oder ein GPS-Sprung von `events_gps_km` (Standard 50 km); weniger als `events_min_items` Bilder (Standard 3) sind kein Ereignis. Alle drei Werte stehen unter **Einstellungen → Ereignisse**. Kopien desselben Bildes erscheinen einmal. Vergebene Titel sowie bestätigte oder abgelehnte Vorschläge bleiben beim erneuten Bilden erhalten.
+- **Alben** liegen nur in der Zustandsdatenbank (`data/state`); Dateien werden nicht angefasst.
+- **Ordnerstruktur** verschiebt Dateien nur innerhalb einer beschreibbaren Quelle, unterhalb eines Basisordners, der für den Scan ausgewählt und nicht der Aufräum-Ordner ist. Platzhalter der Vorlage: `{year}`, `{month}`, `{date}`, `{event}`, `{place}`. Übersprungen werden Kopien in Ordnern mit der Rolle Sicherung, nur lesbare Quellen, bereits einsortierte Dateien und Namenskonflikte (eine vorhandene Datei wird nie überschrieben). Begleitdateien von Live Photos wandern mit. Der Stapel steht im Protokoll und lässt sich im **Protokoll** rückgängig machen; leer gewordene Ordner bleiben stehen. Neue Ordner erscheinen nach dem nächsten **Ordner einlesen** im Ordnerbaum. Bei Nextcloud-Quellen danach den `occ files:scan`-Befehl von der Seite **Aufräumen** ausführen.
+
+**Ortsnamen:** Der Knopf **Ortsnamen laden** auf der Seite Ereignisse lädt GeoNames *cities15000* (ca. 3 MB Zip, CC BY 4.0, © GeoNames) und speichert eine kompakte Kopie in `data/models/geonames` (ca. 1 MB); löschen unter **Einstellungen → Modelle & Speicher**. Ein Ereignis bekommt die nächste Stadt im Umkreis von 50 km um die Mitte seiner GPS-Positionen. `KS_GEONAMES_URL` setzt eine andere Download-Adresse (z. B. einen lokalen Spiegel).
+
 ## Der Aufräum-Ordner
 
 - Aussortieren löscht nie. Das Bild wird nach `_KoalaSift-Cleanup/<Datum>/<ursprünglicher Pfad>` oben in seiner Quelle verschoben (Nextcloud: `<benutzer>/files/_KoalaSift-Cleanup`). Der Name ist in jeder Sprache gleich.
@@ -347,6 +358,7 @@ Gesetzt per `-e` (`docker run`) oder in der `.env` (Compose). Einstellungen wie 
 |---|---|
 | `KS_CLIP_MODEL_URL` | Andere Download-Adresse für das CLIP-Modell |
 | `KS_FACE_MODEL_URL` | Andere Download-Adresse für das Gesichtsmodell (`buffalo_l.zip`) |
+| `KS_GEONAMES_URL` | Andere Download-Adresse für die GeoNames-Städteliste (`cities15000.zip`) |
 
 ## Update
 
@@ -360,7 +372,7 @@ docker run -d --name koalasift ...    # derselbe Befehl wie vorher
 docker compose pull && docker compose up -d
 ```
 
-Dein Datenordner bleibt; Index und Entscheidungen bleiben erhalten. Neue Versionen stehen im [CHANGELOG](../CHANGELOG.md). Bei einer festen Version (`KS_IMAGE_TAG=0.8.2`) zum Aktualisieren den Tag ändern.
+Dein Datenordner bleibt; Index und Entscheidungen bleiben erhalten. Neue Versionen stehen im [CHANGELOG](../CHANGELOG.md). Bei einer festen Version (`KS_IMAGE_TAG=0.9.0`) zum Aktualisieren den Tag ändern.
 
 ## Sicherung
 

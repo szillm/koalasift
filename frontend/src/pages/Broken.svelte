@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { sessionSet } from '../lib/storage.js'
   import { srcLabel } from '../lib/sources.svelte.js'
   import { SvelteSet } from 'svelte/reactivity'
   import { untrack } from 'svelte'
@@ -81,7 +82,7 @@
     return new Promise((resolve) => { unsure = { file, cand, noask: false, resolve } })
   }
   function closeUnsure(ok) {
-    if (ok && unsure.noask) sessionStorage.setItem(NOASK, '1')
+    if (ok && unsure.noask) sessionSet(NOASK, '1')
     const r = unsure.resolve
     unsure = null
     r(ok)

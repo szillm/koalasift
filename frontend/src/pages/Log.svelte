@@ -43,7 +43,7 @@
     toast(t('log.undone_n', { n: r.undone }) + (r.errors.length ? t('log.undo_errors', { n: r.errors.length, error: r.errors[0].error }) : ''), { kind: r.errors.length ? 'warn' : 'success', timeout: 8000 })
     app.dataVersion++
   }
-  const undoable = (a) => a.status === 'done' && ['move', 'replace', 'reset'].includes(a.kind)
+  const undoable = (a) => a.status === 'done' && ['move', 'replace', 'reset', 'organize'].includes(a.kind)
   const statusClass = { done: 'neutral', failed: 'neutral', undone: '', planned: '', purged: '' }
 </script>
 

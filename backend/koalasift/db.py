@@ -97,6 +97,34 @@ CREATE TABLE IF NOT EXISTS ai_scan (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ai_text (prompt TEXT PRIMARY KEY, emb BLOB) WITHOUT ROWID;
 
+-- events (module "Organize"): computed from the index, rebuilt by the job "events"
+CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY,
+    start_at TEXT NOT NULL, end_at TEXT NOT NULL,  -- capture time of the first / last member
+    n INTEGER NOT NULL,                      -- members (one per content)
+    cover TEXT,                              -- sha256 of the cover picture
+    lat REAL, lon REAL,                      -- GPS centroid of the members with a position
+    place TEXT, country TEXT,                -- offline reverse geocoding (GeoNames), may be NULL
+    scene TEXT,                              -- CLIP scene key (beach, wedding, ...), may be NULL
+    persons TEXT,                            -- JSON [[person id, number of members], ...]
+    name_id INTEGER,                         -- st.event_names row whose title applies
+    built_at REAL
+);
+CREATE TABLE IF NOT EXISTS event_files (
+    event_id INTEGER NOT NULL,
+    sha TEXT NOT NULL,
+    how TEXT NOT NULL,                       -- date | confirmed (undated picture added by the user)
+    PRIMARY KEY (event_id, sha)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS event_files_sha ON event_files(sha);
+CREATE TABLE IF NOT EXISTS event_suggest (   -- undated pictures that probably belong to an event
+    sha TEXT NOT NULL,
+    event_id INTEGER NOT NULL,
+    conf REAL NOT NULL,                      -- 0..1
+    why TEXT,                                -- JSON list of reasons [key, params]
+    PRIMARY KEY (sha, event_id)
+) WITHOUT ROWID;
+
 CREATE TABLE IF NOT EXISTS folder_stats (
     path TEXT PRIMARY KEY,
     parent TEXT,
@@ -240,6 +268,31 @@ CREATE TABLE IF NOT EXISTS st.access_issues (  -- folders/files with missing rig
     found_at REAL NOT NULL,
     PRIMARY KEY (path, origin)
 );
+CREATE TABLE IF NOT EXISTS st.event_names (    -- titles given by the user, kept across rebuilds
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    shas TEXT NOT NULL,                     -- JSON list: members when last matched (recognition)
+    at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS st.event_assign (   -- decisions on suggested additions of undated pictures
+    sha TEXT NOT NULL,
+    anchors TEXT NOT NULL,                  -- JSON list of member hashes of the event (recognition)
+    decision TEXT NOT NULL,                 -- confirmed | rejected
+    at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS st.event_assign_sha ON event_assign(sha);
+CREATE TABLE IF NOT EXISTS st.albums (         -- virtual albums: nothing is moved
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    cover TEXT,                             -- sha256
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS st.album_items (
+    album_id INTEGER NOT NULL,
+    sha TEXT NOT NULL,                      -- by content: survives moves and renames
+    added_at REAL NOT NULL,
+    PRIMARY KEY (album_id, sha)
+);
 CREATE TABLE IF NOT EXISTS st.occ_pending (
     path TEXT PRIMARY KEY,
     added_at REAL NOT NULL
@@ -258,6 +311,8 @@ MIGRATIONS = [
     ("main", "files", "fps", "REAL"),
     ("main", "files", "codec", "TEXT"),
     ("main", "files", "vhash", "TEXT"),       # videos: pHash of 5 frames (hex, comma separated)
+    ("main", "files", "lat", "REAL"),         # GPS position (decimal degrees), NULL = none / not read yet
+    ("main", "files", "lon", "REAL"),
 ]
 
 

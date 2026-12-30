@@ -4,6 +4,7 @@
   // Review mode: pick filters, then go through the images one by one in the big view.
   // K = keep, Del = remove, arrows = skip. Decisions are only collected in the two basket
   // columns (stored on the server) and carried out later in the "Check" overview.
+  import { storeSet } from '../lib/storage.js'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, toast } from '../lib/state.svelte.js'
@@ -51,7 +52,7 @@
   $effect(() => {
     app.dataVersion
     const q = qs
-    localStorage.setItem('ks-review', JSON.stringify({ folder, cat, sub, unreviewed }))
+    storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed }))
     if (index >= 0) return                      // the list is not reloaded during review mode
     api.get('/api/review?' + q).then((r) => { if (q === qs) data = r })
   })
@@ -193,8 +194,9 @@
 {#if data && index >= 0 && data.items[index]}
   <Lightbox items={data.items} bind:index onclose={close} onremove={remove} onkeep={keep}>
     {#snippet bottom(f)}
-      <Filmstrip items={data.items} {index} onpick={(i) => (index = i)} onseries={series} />
-      <BinStrip {bins} current={f} onpick={pick} oncheck={openCheck} />
+      <BinStrip {bins} current={f} onpick={pick} oncheck={openCheck} resizable>
+        <Filmstrip items={data.items} {index} onpick={(i) => (index = i)} onseries={series} />
+      </BinStrip>
     {/snippet}
     {#snippet extra(f)}
       <div class="rv" data-testid="review-state">

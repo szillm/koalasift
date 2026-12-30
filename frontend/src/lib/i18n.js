@@ -4,6 +4,7 @@
 // the user's saved choice (server, /api/me) or the choice made on the login page (localStorage),
 // KS_DEFAULT_LANGUAGE (server), the browser language, English.
 // Switching reloads the page, so every component is rendered in the new language.
+import { storeSet } from './storage.js'
 import de from './locales/de.json'
 import en from './locales/en.json'
 
@@ -33,14 +34,14 @@ export function applyServerDefault(lang) {
 export function applyUserChoice(lang) {
   if (!dictionaries[lang]) return false
   explicit = true
-  if (typeof localStorage !== 'undefined') localStorage.setItem(STORE, lang)
+  storeSet(STORE, lang)
   if (lang !== locale) { locale = lang; return true }
   return false
 }
 
 export function setLocale(lang) {
   if (!dictionaries[lang]) return
-  if (typeof localStorage !== 'undefined') localStorage.setItem(STORE, lang)
+  storeSet(STORE, lang)
   locale = lang
   explicit = true
 }

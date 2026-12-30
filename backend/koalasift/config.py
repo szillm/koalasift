@@ -184,4 +184,10 @@ DEFAULT_PREFS: dict = {
     "suggest_min_score": 0.6,   # suggestions below this score are not shown
     "wizard_done": False,       # setup assistant finished or skipped
     "language": "",             # UI language: "" = automatic (KS_DEFAULT_LANGUAGE, browser), "en", "de"
+    "events_gap_hours": 4.0,    # a new event starts after this many hours without a picture
+    "events_gps_km": 50.0,      # ... or when the position jumps further than this
+    "events_min_items": 3,      # smaller runs are not events (the pictures stay loose)
+    "organize_template": "{year}/{date} {event}",   # folder structure: last used template
+    "organize_source": "",      # ... target source (prefix) and base folder
+    "organize_base": "",
 }

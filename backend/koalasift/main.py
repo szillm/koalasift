@@ -20,7 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import access, actions, auth, i18n, bins, broken, classify, dupes, faces, imaging, models, cleanup_view, occ, review_state, sources, suggest
+from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, models, cleanup_view, occ, organize, review_state, sources, suggest
 import functools
 from .catalog import get_catalog, public
 from .config import DEFAULT_PREFS, settings
@@ -244,6 +244,12 @@ def prefs_put(body: dict = Body(...)):
         clean["similar_threshold"] = max(0, min(12, clean["similar_threshold"]))
     if "replace_min_similarity" in clean:
         clean["replace_min_similarity"] = max(0.5, min(1.0, clean["replace_min_similarity"]))
+    if "events_gap_hours" in clean:
+        clean["events_gap_hours"] = max(0.5, min(72.0, clean["events_gap_hours"]))
+    if "events_gps_km" in clean:
+        clean["events_gps_km"] = max(1.0, min(2000.0, clean["events_gps_km"]))
+    if "events_min_items" in clean:
+        clean["events_min_items"] = max(2, min(50, clean["events_min_items"]))
     return set_prefs(clean)
 
 
@@ -569,8 +575,11 @@ def flow():
         cleanup = cleanup_view.listing()["total"]
     except Exception:
         cleanup = {"files": None, "bytes": None}
+    n_events = con.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+    n_albums = con.execute("SELECT COUNT(*) FROM st.albums").fetchone()[0]
     return {"images": len(cat.files), "reviewed": reviewed, "bins": bins.counts(con),
-            "suggestions": n_sugg, "persons": persons, "cleanup": cleanup}
+            "suggestions": n_sugg, "persons": persons, "cleanup": cleanup,
+            "events": n_events, "albums": n_albums}
 
 
 # ---------------------------------------------------------------- files
@@ -1121,6 +1130,212 @@ def models_delete(key: str):
     if job and key in models.MODELS and job["kind"] in models.MODELS[key]["jobs"]:
         raise HTTPException(409, tr("main.model_in_use"))
     return {"ok": True, "freed": models.delete(key)}
+
+
+# ---------------------------------------------------------------- Organize: events
+def _event_rows(con) -> list[dict]:
+    """Events with the members that are still in the selection (copies count once)."""
+    cat = get_catalog()
+    titles = events.titles(con)
+    present = set(cat.by_sha)
+    members: dict[int, list[str]] = defaultdict(list)
+    for r in con.execute("SELECT event_id, sha FROM event_files"):
+        if r["sha"] in present:
+            members[r["event_id"]].append(r["sha"])
+    sugg: dict[int, int] = defaultdict(int)
+    for r in con.execute("SELECT event_id, COUNT(*) n FROM event_suggest GROUP BY event_id"):
+        sugg[r["event_id"]] = r["n"]
+    names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM st.persons")}
+    out = []
+    for r in con.execute("SELECT * FROM events ORDER BY start_at DESC"):
+        e = events.public(dict(r), titles)
+        shas = members.get(e["id"], [])
+        if not shas:
+            continue
+        e["n"] = len(shas)
+        cover = e["cover"] if e["cover"] in present else shas[0]
+        f = cat.files[cat.by_sha[cover][0]]
+        e["cover"], e["cover_thumb"], e["cover_id"] = cover, f.get("thumb"), f["id"]
+        e["persons"] = [{"id": pid, "name": names.get(pid), "n": n} for pid, n in json.loads(r["persons"] or "[]")
+                        if pid in names]
+        e["suggestions"] = sugg.get(e["id"], 0)
+        e["_shas"] = shas
+        out.append(e)
+    return out
+
+
+@app.get("/api/events/status")
+def events_status():
+    con = get_con()
+    r = con.execute("SELECT COUNT(*) n, MAX(built_at) at FROM events").fetchone()
+    undated = sum(1 for s, ids in get_catalog().by_sha.items()
+                  if not get_catalog().files[ids[0]].get("taken_at"))
+    # same count as the list: events that still have members in the current selection
+    return {"built": r["at"] is not None, "built_at": r["at"], "events": len(_event_rows(con)),
+            "geonames": geo.present(), "geonames_url": geo.URL, "clip": classify.models_present(),
+            "suggestions": con.execute("SELECT COUNT(DISTINCT sha) FROM event_suggest").fetchone()[0],
+            "undated": undated, "folders_selected": _folders_selected(con),
+            "albums": con.execute("SELECT COUNT(*) FROM st.albums").fetchone()[0]}
+
+
+@app.post("/api/events/build")
+def events_build():
+    if not _folders_selected(get_con()):
+        raise HTTPException(400, tr("main.no_folder_selected"))
+    return _create_job("events")
+
+
+@app.post("/api/events/geonames")
+def events_geonames():
+    if geo.present():
+        return {"ok": True, "present": True}
+    return _create_job("geonames")
+
+
+@app.get("/api/events")
+@filtered("items")
+def events_list():
+    items = _event_rows(get_con())
+    for e in items:
+        e.pop("_shas")
+        e["path"] = get_catalog().files[e["cover_id"]]["path"]      # for the source filter
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/events/{eid}")
+def event_detail(eid: int):
+    con = get_con()
+    e = next((x for x in _event_rows(con) if x["id"] == eid), None)
+    if not e:
+        raise HTTPException(404)
+    how = {r["sha"]: r["how"] for r in con.execute("SELECT sha, how FROM event_files WHERE event_id=?", (eid,))}
+    items = []
+    for sha in e.pop("_shas"):
+        f = albums._file_of(sha)
+        if f:
+            items.append({**public(f), "event_how": how.get(sha)})
+    items.sort(key=lambda f: (f.get("taken_at") or "9", f["path"]))
+    sugg = []
+    for r in con.execute("SELECT sha, conf, why FROM event_suggest WHERE event_id=? ORDER BY conf DESC", (eid,)):
+        f = albums._file_of(r["sha"])
+        if f:
+            sugg.append({**public(f), "conf": r["conf"], "why": json.loads(r["why"] or "[]")})
+    return {**e, "items": items, "suggested": sugg}
+
+
+@app.put("/api/events/{eid}")
+def event_rename(eid: int, body: dict = Body(...)):
+    try:
+        events.rename(get_con(), eid, str(body.get("title") or ""))
+    except KeyError:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.post("/api/events/{eid}/suggestions")
+def event_suggestion(eid: int, body: dict = Body(...)):
+    decision = {"confirm": "confirmed", "reject": "rejected"}.get(body.get("decision"))
+    if not decision or not body.get("sha"):
+        raise HTTPException(400, "decision")
+    try:
+        events.decide(get_con(), eid, str(body["sha"]), decision)
+    except KeyError:
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Organize: albums
+@app.get("/api/albums")
+def albums_list():
+    items = albums.listing(get_con())
+    return {"items": items, "total": len(items)}
+
+
+@app.post("/api/albums")
+def albums_create(body: dict = Body(...)):
+    con = get_con()
+    shas: list[str] = []
+    if body.get("event_id"):
+        e = next((x for x in _event_rows(con) if x["id"] == int(body["event_id"])), None)
+        if not e:
+            raise HTTPException(404)
+        shas = e["_shas"]
+    try:
+        aid = albums.create(con, str(body.get("name") or ""), shas, [int(i) for i in body.get("ids") or []])
+    except ValueError:
+        raise HTTPException(400, tr("main.album_name_missing"))
+    return {"id": aid}
+
+
+@app.get("/api/albums/{aid}")
+def album_detail(aid: int):
+    d = albums.detail(get_con(), aid)
+    if not d:
+        raise HTTPException(404)
+    return d
+
+
+@app.put("/api/albums/{aid}")
+def album_rename(aid: int, body: dict = Body(...)):
+    try:
+        albums.rename(get_con(), aid, str(body.get("name") or ""))
+    except ValueError:
+        raise HTTPException(400, tr("main.album_name_missing"))
+    return {"ok": True}
+
+
+@app.delete("/api/albums/{aid}")
+def album_delete(aid: int):
+    albums.delete(get_con(), aid)
+    return {"ok": True}
+
+
+@app.post("/api/albums/{aid}/items")
+def album_items(aid: int, body: dict = Body(...)):
+    con = get_con()
+    if not con.execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    return albums.change(con, aid, [int(i) for i in body.get("add") or []], [int(i) for i in body.get("remove") or []])
+
+
+# ---------------------------------------------------------------- Organize: folder structure
+@app.get("/api/structure/options")
+def structure_options():
+    prefs = get_prefs()
+    libs = [sources.public(lib) for lib in settings.libraries]
+    return {"sources": libs, "template": prefs.get("organize_template") or organize.DEFAULT_TEMPLATE,
+            "default_template": organize.DEFAULT_TEMPLATE, "tokens": list(organize.TOKENS),
+            "source": prefs.get("organize_source") or "", "base": prefs.get("organize_base") or ""}
+
+
+def _structure_plan(body: dict) -> dict:
+    try:
+        return organize.plan(str(body.get("source") or ""), str(body.get("base") or ""),
+                             str(body.get("template") or ""), body.get("events") or None)
+    except organize.PlanError as e:
+        raise HTTPException(400, render(str(e.args[0])))
+
+
+@app.post("/api/structure/preview")
+def structure_preview(body: dict = Body(...)):
+    p = _structure_plan(body)
+    set_prefs({"organize_template": p["template"], "organize_source": p["source"],
+               "organize_base": str(body.get("base") or "")})
+    return p
+
+
+@app.post("/api/structure/apply")
+def structure_apply(body: dict = Body(...)):
+    dry = _dry(body)
+    _write_guard(dry)
+    p = _structure_plan(body)
+    if dry:
+        return {"dry_run": True, **p}
+    if not p["moves"]:
+        raise HTTPException(400, tr("main.nothing_to_organize"))
+    res = actions.organize_files(p["moves"], organize.target_folders(p),
+                                 M("main.label_organize", n=len(p["moves"])))
+    return {**res, "counts": p["counts"], "skips": p["skips"]}
 
 
 # ---------------------------------------------------------------- module C: suggestions

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { storeSet } from '../lib/storage.js'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
@@ -52,7 +53,7 @@
     app.dataVersion
     personFilter.id
     const c = cat, sb = cat === 'whatsapp' ? sub : ''
-    localStorage.setItem('ks-sugg-cat', c)
+    storeSet('ks-sugg-cat', c)
     // read `data` untracked: this effect sets it, tracking it made every answer trigger the next request
     untrack(() => { if (data && data._cat !== c) data = null })   // same tab, other sub group: keep the old list until the new one is there
     api.get(withPerson(`/api/suggest?cat=${c}&sub=${sb}`)).then((r) => {

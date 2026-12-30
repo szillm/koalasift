@@ -127,7 +127,18 @@ def metadata(path: str, info: dict) -> dict:
             "fps": _fps(vs) if vs else None, "codec": (vs or {}).get("codec_name"),
             "format": (fmt.get("format_name") or "").split(",")[0].upper() or None,
             "taken_at": taken, "make": make or None, "model": model or None,
-            "has_gps": 1 if gps else 0, "orientation": 1}
+            "has_gps": 1 if gps else 0, "orientation": 1, **dict(zip(("lat", "lon"), iso6709(gps)))}
+
+
+def iso6709(v) -> tuple[float | None, float | None]:
+    """'+38.7223-009.1393+010.000/' (QuickTime / Android location tag) -> (lat, lon)."""
+    m = re.match(r"\s*([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)", str(v or ""))
+    if not m:
+        return None, None
+    lat, lon = float(m.group(1)), float(m.group(2))
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+        return None, None
+    return round(lat, 6), round(lon, 6)
 
 
 def frame(path: str, t: float, max_side: int = 960) -> Image.Image:

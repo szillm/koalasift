@@ -6,7 +6,7 @@ Deutsch: [README.de.md](README.de.md)
 
 *Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
 
-**Version 0.8.2 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+**Version 0.9.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ![A broken image next to its intact copy](docs/screenshots/compare.png)
 
@@ -24,6 +24,7 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Picture folders and drives](#picture-folders-and-drives)
 - [Nextcloud](#nextcloud)
 - [Videos](#videos)
+- [Organize](#organize)
 - [Optional AI features](#optional-ai-features)
 - [Security](#security)
 - [Update, backup, uninstall](#update-backup-uninstall)
@@ -42,6 +43,7 @@ Detailed guide (NAS, Docker Desktop, drives, reverse proxy, all settings): [docs
 - **People** (optional): local face recognition on the CPU; name and merge people, mark them as important so their images are protected everywhere.
 - **Review mode:** go through images one by one with the keyboard (`K` = **Keep**, `Delete` = **To remove**). A filmstrip groups **Series** (shots taken in a row): "keep the best, remove the rest".
 - **Videos:** a page of their own with filters (very short, screen recordings, WhatsApp clips, duplicates); playback in the browser, keep or remove like photos. See [Videos](#videos).
+- **Organize:** events built from date and GPS, suggestions for pictures without date, virtual albums and a folder structure from a template, with preview and Undo. See [Organize](#organize).
 - **Review basket:** all decisions are collected first and only applied when you say so.
 - **Cleanup** page: everything in the cleanup folder with origin, reason, time and size; **Restore** or **Delete permanently** (double confirmation).
 - **Safety:** **Dry run** on by default, **Undo** per action and batch, action **Log** (JSON/CSV), backup reminder before the first real change, moving keeps owner, permissions and modification time. Live Photos: the matching `.MOV`/`.MP4` always moves along.
@@ -71,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
 
-The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.8.2` instead of `latest` if you want to update deliberately.
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.9.0` instead of `latest` if you want to update deliberately.
 
 ## Docker Compose
 
@@ -191,6 +193,17 @@ Per video the scan stores length, resolution (rotation applied), frame rate, cod
 
 The image contains FFmpeg for this; nothing has to be installed on the host. The browser plays the original file; most browsers play H.264/H.265 MP4 and MOV, other formats may only show the poster frame.
 
+## Organize
+
+The second part of the flow, after cleaning up: **Events**, **Albums** and **Folder structure** in the navigation.
+
+- **Events:** KoalaSift groups the dated pictures of the selected folders into events. A new event starts after a gap of 4 hours or a jump of more than 50 km between GPS positions; groups of fewer than 3 pictures are not events (all three adjustable under **Settings**). Each event shows a cover, the period, the place (with the optional city list below), the people recognised in it and a scene such as *Beach* or *Wedding* (with the optional CLIP model). Rename an event; the name is kept when events are built again.
+- **Suggested additions:** pictures **without date** (e.g. sent via WhatsApp) are suggested for an event with a confidence and the reasons: date in the file name, near-identical copy of a member, very similar picture, same people. Confirm or reject; KoalaSift remembers both.
+- **Albums:** virtual collections; nothing is moved or copied. Create one from an event or from a selection (button **Add to album** in folder views), add and take out pictures. Export to Nextcloud/Immich is planned.
+- **Folder structure:** sort the pictures of events into folders following a **template**, e.g. `{year}/{date} {event}` below a **base folder**. The preview lists every move and every skipped file (copies in backup folders, files already in place, name conflicts); nothing is overwritten. Applying moves the files as one batch that can be undone in the log. A dry run only shows the plan.
+
+**City names** (optional): for places, download the GeoNames city list *cities15000* (~3 MB, CC BY 4.0) with the button on the Events page. It is stored in `/data/models/geonames` and can be deleted under **Settings → Models & storage**. Without it events have no place names; everything else works.
+
 ## Optional AI features
 
 The models are **not** part of the image. They are downloaded on first use (button on the page) into `/data/models` and can be deleted again under **Settings → Models & storage**. Everything else works without them.
@@ -199,6 +212,7 @@ The models are **not** part of the image. They are downloaded on first use (butt
 |---|---|---|---|
 | Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova | ~150 MB | MIT ([model card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
 | People | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** ([InsightFace](https://github.com/deepinsight/insightface#license)) |
+| Place names of events | GeoNames *cities15000* (city list, not a model) | ~3 MB download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
 
 All analysis runs locally on the CPU; no images leave your computer.
 

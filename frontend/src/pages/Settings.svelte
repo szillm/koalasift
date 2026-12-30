@@ -97,12 +97,18 @@
       <h2>{t('settings.language')}</h2>
       <div class="row-lang"><LangSwitch /><span class="small muted">{t('settings.language_hint')}</span></div>
     </section>
-    <section class="card block" data-testid="settings-nav">
-      <h2>{t('settings.nav_title')}</h2>
-      <label class="row"><input type="checkbox" checked={p.show_soon} data-testid="pref-show-soon"
-        onchange={async (e) => { await save({ show_soon: e.currentTarget.checked }); if (app.me) app.me.show_soon = p.show_soon }} />
-        {t('settings.show_soon')}</label>
-      <div class="small muted">{t('settings.show_soon_hint')}</div>
+    <section class="card block" data-testid="settings-events">
+      <h2>{t('settings.events_title')}</h2>
+      <label class="field">{t('settings.events_gap')}
+        <input type="number" min="0.5" max="72" step="0.5" value={p.events_gap_hours} data-testid="pref-events-gap"
+          onchange={(e) => save({ events_gap_hours: Number(e.currentTarget.value) })} /></label>
+      <label class="field">{t('settings.events_km')}
+        <input type="number" min="1" max="2000" step="1" value={p.events_gps_km} data-testid="pref-events-km"
+          onchange={(e) => save({ events_gps_km: Number(e.currentTarget.value) })} /></label>
+      <label class="field">{t('settings.events_min')}
+        <input type="number" min="2" max="50" step="1" value={p.events_min_items} data-testid="pref-events-min"
+          onchange={(e) => save({ events_min_items: Number(e.currentTarget.value) })} /></label>
+      <div class="small muted">{t('settings.events_hint')}</div>
     </section>
 
     <section class="card block" data-testid="settings-review">

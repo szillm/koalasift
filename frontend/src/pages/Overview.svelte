@@ -18,7 +18,6 @@
     api.get('/api/stats').then((r) => { s = r; app.stats = r }).catch((e) => (err = e.message))
     api.get('/api/flow').then((r) => (flow = r)).catch(() => {})
   })
-  const showSoon = $derived(app.me?.show_soon !== false)
   const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0)
 </script>
 
@@ -59,13 +58,11 @@
         <div class="no">4</div><div class="name">{t('flow.purge')}</div>
         {#if flow}<div class="hint">{t('flow.purge_n', { n: num(flow.cleanup.files ?? 0), dir: cleanupDir(), size: bytes(flow.cleanup.bytes ?? 0) })}</div>{/if}
       </a>
-      {#if showSoon}
-        <span class="arrow" aria-hidden="true">→</span>
-        <a class="step soon" href="#/events" data-testid="flow-organize">
-          <div class="no">5</div><div class="name">{t('flow.organize')} <span class="tag">{t('nav.soon')}</span></div>
-          <div class="hint">{t('flow.organize_n')}</div>
-        </a>
-      {/if}
+      <span class="arrow" aria-hidden="true">→</span>
+      <a class="step" href="#/events" data-testid="flow-organize">
+        <div class="no">5</div><div class="name">{t('flow.organize')}</div>
+        {#if flow}<div class="hint" data-testid="flow-organize-n">{t('flow.organize_n', { e: num(flow.events ?? 0), a: num(flow.albums ?? 0) })}</div>{/if}
+      </a>
     </section>
     <div class="kpis">
       <a class="kpi" href="#/folders"><div class="label">{t('dash.images')}</div><div class="value">{num(s.images)}</div><div class="hint">{bytes(s.bytes)}</div></a>
@@ -99,10 +96,8 @@
   .step { flex: 1 1 170px; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
     padding: 14px; color: var(--text); display: flex; flex-direction: column; gap: 4px; transition: border-color .15s; }
   .step:hover { text-decoration: none; border-color: var(--ks-anthrazit); }
-  .step.soon { opacity: .6; }
   .no { width: 24px; height: 24px; border-radius: 50%; background: var(--surface-3); display: grid; place-items: center; font-size: .8rem; font-weight: 650; }
   .name { font-weight: 650; }
-  .tag { font-size: .7rem; font-weight: 500; background: var(--surface-3); color: var(--muted); padding: 1px 7px; border-radius: 999px; }
   .arrow { align-self: center; color: var(--muted); }
   .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin: 2px 0; }
   .bar div { height: 100%; background: var(--ks-anthrazit, #555); }
