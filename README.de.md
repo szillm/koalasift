@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Danach `http://<IP>:8765` öffnen und mit den [ersten Schritten](#erste-schritte) weitermachen.
 
-Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.10.0`.
+Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.10.1`.
 
 ## Docker Compose
 

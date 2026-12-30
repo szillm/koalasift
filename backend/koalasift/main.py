@@ -1175,8 +1175,9 @@ def _event_rows(con) -> list[dict]:
 def events_status():
     con = get_con()
     r = con.execute("SELECT COUNT(*) n, MAX(built_at) at FROM events").fetchone()
-    undated = sum(1 for s, ids in get_catalog().by_sha.items()
-                  if not get_catalog().files[ids[0]].get("taken_at"))
+    cat = get_catalog()        # one snapshot: the catalog may be reloaded meanwhile
+    undated = sum(1 for s, ids in cat.by_sha.items()
+                  if ids[0] in cat.files and not cat.files[ids[0]].get("taken_at"))
     # same count as the list: events that still have members in the current selection
     return {"built": r["at"] is not None, "built_at": r["at"], "events": len(_event_rows(con)),
             "geonames": geo.present(), "geonames_url": geo.URL, "clip": classify.models_present(),
@@ -1203,9 +1204,11 @@ def events_geonames():
 @filtered("items")
 def events_list():
     items = _event_rows(get_con())
+    cat = get_catalog()
     for e in items:
         e.pop("_shas")
-        e["path"] = get_catalog().files[e["cover_id"]]["path"]      # for the source filter
+        f = cat.files.get(e["cover_id"])
+        e["path"] = f["path"] if f else ""      # for the source filter
     return {"items": items, "total": len(items)}
 
 

@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.10.1] – 2026-12-31
+
+### Fixed
+- Overview and "Broken images" could fail with an out-of-memory error once videos were scanned:
+  the replacement search compared a large broken video byte by byte and tried to allocate
+  gigabytes. Byte comparison now works in small chunks and skips files above 256 MB; broken
+  videos get no replacement search.
+- Event status and event list no longer fail when the index is reloaded at the same moment.
+
 ## [0.10.0] – 2026-12-31
 
 ### Added
@@ -86,6 +95,7 @@ First public release (beta).
   for pull requests, a trademark policy (TRADEMARKS.md), contributing guidelines, a code of
   conduct, a security policy and third-party notices (THIRD_PARTY_NOTICES.md).
 
+[0.10.1]: https://github.com/szillm/koalasift/releases/tag/v0.10.1
 [0.10.0]: https://github.com/szillm/koalasift/releases/tag/v0.10.0
 [0.9.0]: https://github.com/szillm/koalasift/releases/tag/v0.9.0
 [0.8.2]: https://github.com/szillm/koalasift/releases/tag/v0.8.2
