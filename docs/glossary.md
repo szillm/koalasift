@@ -27,7 +27,11 @@ Wörter verwenden, keine Synonyme. Links Englisch, rechts Deutsch.
 | Clean up (source mode) | Aufräumen | Removed pictures move into the source's cleanup folder |
 | Preserve archive (source mode) | Archiv bewahren | Nothing in the source is moved, removed or deleted; only replacing a broken picture is allowed |
 | Include / Skip | Übernehmen / Nicht übernehmen | Decision for pictures of an archive source (for the curated library) |
-| Curated library | Auswahl-Bibliothek | Planned: output folder with copies of the best pictures |
+| Curated library | Auswahl-Bibliothek | Destination folder with verified copies of the pictures worth keeping from the archive sources, in a new folder structure |
+| Main person | Hauptperson | Person whose folder gets pictures that show several people |
+| Restore missing | Fehlende wiederherstellen | Copy library pictures again that were deleted there (list first) |
+| Preview (library) | Vorschau | Dry run of a sync: number, size, free space, example structure |
+| Same content (videos) | Inhaltsgleich | Video with the same frame fingerprint but a different file (re-encoded, scaled, rotated) |
 | Keep / Kept | Behalten | Mark that protects an image from ever being suggested for removal |
 | Reviewed | Gesichtet | Already decided in review mode |
 | Cleanup | Aufräumen | Step 1 / page with the cleanup folder contents |

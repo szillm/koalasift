@@ -957,6 +957,100 @@ def cleanup_list():
     return {"items": actions.list_cleanup()}
 
 
+# ---------------------------------------------------------------- curated library
+def _lib_call(fn, *a, **kw):
+    from . import library
+    try:
+        return fn(*a, **kw)
+    except library.LibraryError as e:
+        raise HTTPException(400, tr_marker(str(e)))
+
+
+def tr_marker(s: str) -> str:
+    from .i18n import render
+    return render(s)
+
+
+@app.get("/api/library")
+def library_status():
+    from . import library
+    return library.status()
+
+
+@app.put("/api/library")
+def library_save(body: dict = Body(...)):
+    from . import library
+    return _lib_call(library.save, body)
+
+
+@app.delete("/api/library")
+def library_forget():
+    """Forget the library target and its records; the copied files stay where they are."""
+    from . import library
+    library.forget()
+    return {"ok": True}
+
+
+@app.get("/api/library/selection")
+def library_selection(decision: str = "", reason: str = "", offset: int = 0, limit: int = 200):
+    from . import library
+    sel = _lib_call(library.selection)
+    items = [i for i in sel["items"] if (not decision or i["decision"] == decision)
+             and (not reason or i["reason"] == reason or (reason == "confirm" and i["confirm"]))]
+    return {"counts": sel["counts"], "reasons": sel["reasons"], "archives": sel["archives"], "total": len(items),
+            "items": items[offset:offset + max(1, min(limit, 1000))]}
+
+
+@app.post("/api/library/plan")
+def library_plan():
+    from . import library
+    p = _lib_call(library.plan)
+    return {k: v for k, v in p.items() if k not in ("new",)} | {"new": p["new"][:200]}
+
+
+@app.post("/api/library/sync")
+def library_sync(body: dict = Body(default={})):
+    from . import library
+    dry = _dry(body)
+    if not dry:
+        _write_guard(dry)
+    r = _lib_call(library.sync, dry)
+    if dry:
+        r["plan"]["new"] = r["plan"]["new"][:200]
+    return r
+
+
+@app.get("/api/library/missing")
+def library_missing():
+    from . import library
+    return {"items": library.missing()}
+
+
+@app.post("/api/library/restore")
+def library_restore(body: dict = Body(...)):
+    from . import library
+    dry = _dry(body)
+    if not dry:
+        _write_guard(dry)
+    ids = [int(i) for i in body.get("ids") or []]
+    if not ids:
+        raise HTTPException(400, tr("library.nothing_selected"))
+    return _lib_call(library.sync, dry, only_restore=ids)
+
+
+@app.get("/api/library/originals")
+def library_originals(rel: str):
+    from . import library
+    return _lib_call(library.originals, rel)
+
+
+@app.get("/api/file/{fid}/library")
+def file_library(fid: int):
+    from . import library
+    r = _file_row(fid)
+    return {"copy": library.copy_of(r["sha256"]) if r["sha256"] else None}
+
+
 @app.get("/api/cleanup/replaced")
 def cleanup_replaced():
     """Archive sources: broken originals kept in the data folder after a replace (undo = restore)."""
@@ -1650,7 +1744,7 @@ def _person_rows(con) -> dict[int, dict]:
 
 def _person_public(p: dict) -> dict:
     by_sha = get_catalog().by_sha       # images = files in the selection (copies count, like in the views)
-    return {"id": p["id"], "name": p["name"], "mark": p["mark"], "faces": p["faces"],
+    return {"id": p["id"], "name": p["name"], "mark": p["mark"], "faces": p["faces"], "main": bool(p.get("main")),
             "images": sum(len(by_sha.get(s, ())) for s in p["images"]), "cover_face": p["cover_face"]}
 
 
@@ -1711,6 +1805,8 @@ def person_update(pid: int, body: dict = Body(...)):
             if body["mark"] not in MARKS:
                 raise HTTPException(400, "mark")
             con.execute("UPDATE st.persons SET mark=? WHERE id=?", (body["mark"], pid))
+        if "main" in body:          # main person (curated library: folder for pictures with several persons)
+            con.execute("UPDATE st.persons SET main=? WHERE id=?", (1 if body["main"] else 0, pid))
         if "cover" in body:
             r = con.execute("SELECT sha, idx FROM faces WHERE id=?", (int(body["cover"]),)).fetchone()
             if r:

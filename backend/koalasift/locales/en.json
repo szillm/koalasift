@@ -294,5 +294,20 @@
   "paths.source_preserved": "The source “{name}” is set to “Preserve archive”: nothing there may be moved, removed or deleted.",
   "organize.source_preserved": "The source {name} is set to “Preserve archive”: its folders are not rearranged.",
   "sources.unknown_mode": "Unknown mode.",
-  "main.preserved_skipped": "{n} pictures from sources with “Preserve archive” were not moved; they stay marked as “Skip”."
+  "main.preserved_skipped": "{n} pictures from sources with “Preserve archive” were not moved; they stay marked as “Skip”.",
+  "library.bad_template": "Unknown placeholder in the folder structure: {token}",
+  "library.path_missing": "Choose a target folder.",
+  "library.path_outside": "The target folder must lie inside the allowed areas: {roots}",
+  "library.path_in_archive": "The target folder lies in the archive source “{name}”, where nothing may be written.",
+  "library.path_contains_source": "The target folder contains the source “{name}”. Choose a folder of its own.",
+  "library.not_writable": "Cannot write to {path}: {error}",
+  "library.several_persons": "Several persons",
+  "library.not_set": "No library target set yet.",
+  "library.no_date": "No date",
+  "library.no_space": "Not enough free space at the target.",
+  "library.busy": "A sync is already running.",
+  "library.reason_updated": "Original was replaced: library copy updated, the old copy is in the library's cleanup folder",
+  "library.reason_sync": "Library: {n} copied, {u} updated, {r} restored",
+  "library.not_in_library": "This file is not a copy in the library.",
+  "library.nothing_selected": "Nothing selected."
 }

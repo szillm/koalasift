@@ -294,5 +294,20 @@
   "paths.source_preserved": "Die Quelle „{name}“ steht auf „Archiv bewahren“: Dort darf nichts verschoben, entfernt oder gelöscht werden.",
   "organize.source_preserved": "Die Quelle {name} steht auf „Archiv bewahren“: Ihre Ordner werden nicht umsortiert.",
   "sources.unknown_mode": "Unbekannter Modus.",
-  "main.preserved_skipped": "{n} Bilder aus Quellen mit „Archiv bewahren“ wurden nicht verschoben; sie bleiben als „Nicht übernehmen“ vermerkt."
+  "main.preserved_skipped": "{n} Bilder aus Quellen mit „Archiv bewahren“ wurden nicht verschoben; sie bleiben als „Nicht übernehmen“ vermerkt.",
+  "library.bad_template": "Unbekannter Platzhalter in der Ordnerstruktur: {token}",
+  "library.path_missing": "Wähle einen Zielordner.",
+  "library.path_outside": "Der Zielordner muss in den freigegebenen Bereichen liegen: {roots}",
+  "library.path_in_archive": "Der Zielordner liegt in der Archiv-Quelle „{name}“, dort darf nichts geschrieben werden.",
+  "library.path_contains_source": "Der Zielordner enthält die Quelle „{name}“. Wähle einen eigenen Ordner.",
+  "library.not_writable": "In {path} kann nicht geschrieben werden: {error}",
+  "library.several_persons": "Mehrere Personen",
+  "library.not_set": "Noch kein Bibliotheksziel festgelegt.",
+  "library.no_date": "Ohne Datum",
+  "library.no_space": "Im Ziel ist nicht genug Platz frei.",
+  "library.busy": "Ein Abgleich läuft bereits.",
+  "library.reason_updated": "Original wurde ersetzt: Bibliothekskopie aktualisiert, die alte Kopie liegt im Aufräum-Ordner der Bibliothek",
+  "library.reason_sync": "Bibliothek: {n} kopiert, {u} aktualisiert, {r} wiederhergestellt",
+  "library.not_in_library": "Diese Datei ist keine Kopie in der Bibliothek.",
+  "library.nothing_selected": "Nichts ausgewählt."
 }
