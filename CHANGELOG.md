@@ -6,6 +6,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.14.0] – unreleased
+
+### Added
+- **Inbox "new since last time"** with a counter "X new" in the navigation and on the overview:
+  new pictures and videos not reviewed yet, review directly, duplicate check against the library
+  (same content or similar), album sidebar. **Scheduled incremental scan** (default 03:30,
+  adjustable or off; read only): on for new installations, off for updated ones; switching it on
+  after today's time starts the first run the next night.
+- **Repair capture dates** (new page *Capture dates*): missing dates, dates in the future or
+  before 1990, EXIF far from the date in the file name. Date from file names (WhatsApp, Signal,
+  Telegram, screenshots, Android/Pixel/Samsung, iPhone/Photos exports, Dropbox
+  `2023-05-12 14.32.10`), time shift for a selection or a camera series, setting by hand; always
+  with a before/after preview and confirmation, undo. The correction is kept in the database and
+  used everywhere (review, events, albums, export names); exported copies get it. In "Clean up"
+  sources the modification time of the original can be set as well (journal, undo, dry run).
+- **Export options** for the album export and the curated library: HEIC/HEIF → JPEG (quality),
+  long edge 3840/2560/1920 px, remove GPS or all metadata except date and orientation; ready-made
+  choices *Original*, *Picture frame/TV*, *Share*. Saved per album, shown in the export preview. Only the
+  copies change; copies that need no change stay bit-identical.
+- **Failed shots** as a suggestion category: blurred/shaken (Laplacian variance), almost black,
+  overexposed, accidental shots (pocket, floor, finger in front of the lens); levels *certain* /
+  *suspect*, thresholds adjustable on the page. Only suggestions.
+- **Swipe view on the phone:** full screen, right = keep, left = sort out, up = album (bottom
+  sheet), tap = info, undo; filters Inbox/All/Photos/Videos/Without album; videos play;
+  phone-sized previews with the next three loaded ahead. Phones open it automatically, the
+  normal view is one tap away (remembered per browser).
+- **Backup warning** (optional, Settings): address of a backup service's status API or a path whose modification time
+  counts as the last backup. Before carrying out the basket, replacing and writing dates into
+  originals a note appears if the last backup is older than X days (default 2). Never blocks.
+- **WebDAV** as a source (Nextcloud, other clouds, NAS; no FUSE): URL, user and app password
+  (encrypted, never shown or logged), connection test, amount of data before the first scan,
+  mirror in the data folder with a size limit, resumed downloads; MOVE into the cleanup folder
+  only in "Clean up" mode with journal and undo; new WebDAV sources default to "Keep & Curate".
+  The album export can write into a WebDAV folder (upload verified by size and SHA-256).
+- **Statistics** page: library (per source, size, share reviewed, duplicates, suggestions, broken),
+  progress (sorted out, GB, history) and installation (databases, thumbnails, previews, models,
+  cache, container memory/CPU); **Clear cache** with confirmation.
+- **New version notice** (switchable, asked once): checks the GitHub releases at most once a day
+  with a plain request; subtle note with version, changelog link and the update command.
+- **Coming soon** in the navigation and the source form: map view, Immich, iCloud (via icloudpd).
+
+### Changed
+- "Clear cache" never touches thumbnails, databases or the WebDAV mirror.
+
 ## [0.13.0] – 2026-12-31
 
 One continuous flow: **Clean up → Review → Organize → Albums → Export**.
