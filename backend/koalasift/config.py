@@ -195,4 +195,8 @@ DEFAULT_PREFS: dict = {
     "organize_template": "{year}/{date} {event}",   # folder structure: last used template
     "organize_source": "",      # ... target source (prefix) and base folder
     "organize_base": "",
+    "work_mode": "cleanup",     # header switch: default mode of the sources ("cleanup" | "preserve"); existing setups keep "cleanup"
+    "album_export_path": "",    # album export: target folder (below KS_ALLOWED_ROOTS, never inside a source), see album_export.py
+    "album_export_sub": "",     # ... subfolders per album: "" | "year" | "event"
+    "album_export_prefix": False,   # ... file names with the album order as prefix (001_, 002_, ...)
 }

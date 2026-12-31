@@ -43,6 +43,7 @@
     busy = true; err = ''
     try {
       added = await api.post('/api/sources', src)
+      await api.put('/api/work-mode', { mode: src.mode, apply: false })   // the chosen mode becomes the default (header switch)
       app.me = await api.get('/api/me')
       step = 2
     } catch (e) { err = e.message }

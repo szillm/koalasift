@@ -91,7 +91,7 @@ def main():
             page.wait_for_selector('[data-testid="album-card"]')
             check("albums: the new album is listed with its cover", page.locator('[data-testid="album-card"]', has_text="UI Testfeier").count() == 1
                   and page.locator('[data-testid="album-card"] img').count() >= 1)
-            check("albums: export is marked as planned", page.locator('[data-testid="albums-export-soon"]').is_visible())
+            check("albums: export as folders offered", page.locator('[data-testid="albums-export"]').is_visible())
             page.locator('[data-testid="album-card"]', has_text="UI Testfeier").click()
             page.wait_for_selector('[data-testid="album-tile"]')
             check("album: pictures shown", page.locator('[data-testid="album-n"]').inner_text().startswith(str(big["n"])))

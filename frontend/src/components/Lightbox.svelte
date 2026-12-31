@@ -18,7 +18,7 @@
   import ZoomStage from './ZoomStage.svelte'
   import FacesInfo from './FacesInfo.svelte'
 
-  let { items, index = $bindable(0), onclose, onremove = null, onkeep = null, extra = null, actions = null, bottom = null } = $props()
+  let { items, index = $bindable(0), onclose, onremove = null, onkeep = null, extra = null, actions = null, bottom = null, keysoff = false } = $props()
   const item = $derived(items[index])
   let info = $state(localStorage.getItem('ks-info') !== '0')
   let scale = $state(1), tx = $state(0), ty = $state(0)
@@ -71,6 +71,7 @@
   }
   function key(e) {
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return
+    if (keysoff) return                        // a dialog on top of the viewer has the keys
     if (e.target.tagName === 'VIDEO' && [' ', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return   // player keys
     if (e.key === 'Escape') onclose()
     else if (e.key === 'ArrowRight') nav(1)

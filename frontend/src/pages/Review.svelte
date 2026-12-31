@@ -25,6 +25,13 @@
   let cat = $state(route.params.cat ?? saved.cat ?? '')
   let sub = $state(route.params.sub ?? (route.params.cat ? '' : saved.sub) ?? '')
   let unreviewed = $state(saved.unreviewed ?? true)
+  let kept = $state(saved.kept ?? false)
+  let noalbum = $state(saved.noalbum ?? false)
+  let year = $state(saved.year ?? '')
+  let event = $state(saved.event ?? '')
+  let place = $state(saved.place ?? '')
+  let scene = $state(saved.scene ?? '')
+  let facets = $state({ years: [], events: [], places: [], scenes: [] })
   let folders = $state([])
   let persons = $state([])
   let data = $state(null)
@@ -44,16 +51,23 @@
   $effect(() => {
     folderOptions().then((r) => (folders = r))
     api.get('/api/persons').then((r) => (persons = r.items))
+    api.get('/api/review/facets').then((r) => (facets = r)).catch(() => {})
   })
   const qs = $derived.by(() => {
     const q = new URLSearchParams({ folder, cat, sub: cat === 'whatsapp' ? sub : '', unreviewed: unreviewed ? '1' : '0' })
     if (personFilter.id) q.set('person', personFilter.id)
+    if (kept) q.set('kept', '1')
+    if (noalbum) q.set('noalbum', '1')
+    if (year) q.set('year', year)
+    if (event) q.set('event', event)
+    else if (place) q.set('place', place)
+    if (scene && !event) q.set('scene', scene)
     return q.toString()
   })
   $effect(() => {
     app.dataVersion
     const q = qs
-    storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed }))
+    storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed, kept, noalbum, year, event, place, scene }))
     if (index >= 0) return                      // the list is not reloaded during review mode
     api.get('/api/review?' + q + '&limit=0').then((r) => { if (q === qs) data = r })   // numbers only
   })
@@ -136,6 +150,81 @@
     if (i >= 0) index = i
   }
   function openCheck() { close(); go('basket') }
+  // ---- sorting into albums while reviewing: 1-9 = the most recently used albums, A = picker
+  let albums = $state([])
+  let recent = $state((() => { try { return JSON.parse(localStorage.getItem('ks-recent-albums') || '[]') } catch { return [] } })())
+  let picker = $state(false)
+  let pq = $state('')
+  let inAlbums = $state([])
+  const recentAlbums = $derived(recent.map((id) => albums.find((a) => a.id === id)).filter(Boolean).slice(0, 9))
+  const pickList = $derived(albums.filter((a) => !pq.trim() || a.name.toLowerCase().includes(pq.trim().toLowerCase())))
+  async function loadAlbums() { try { albums = (await api.get('/api/albums')).items } catch { albums = [] } }
+  const viewing = $derived(index >= 0)
+  $effect(() => { if (viewing) loadAlbums() })          // once when the big view opens
+  $effect(() => {
+    const f = data?.items?.[index]
+    if (!f) return
+    const id = f.id
+    api.get(`/api/file/${id}/albums`).then((r) => { if (data?.items?.[index]?.id === id) inAlbums = r.albums }).catch(() => {})
+  })
+  function used(aid) {
+    recent = [aid, ...recent.filter((x) => x !== aid)].slice(0, 9)
+    storeSet('ks-recent-albums', JSON.stringify(recent))
+  }
+  async function toAlbum(f, a) {
+    try {
+      const r = await api.post(`/api/albums/${a.id}/items`, { add: [f.id] })
+      used(a.id)
+      if (!inAlbums.includes(a.id)) inAlbums = [...inAlbums, a.id]
+      const undo = r.added_ids || []
+      toast(r.added ? t('albums.added_one', { name: a.name }) : t('albums.already_in', { name: a.name }), {
+        kind: 'success',
+        action: undo.length ? { label: t('common.undo'), run: async () => {
+          await api.post(`/api/albums/${a.id}/items`, { remove: undo })
+          inAlbums = inAlbums.filter((x) => x !== a.id)
+          toast(t('albums.undone', { name: a.name }))
+        } } : null })
+      loadAlbums()
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+  async function newAlbum(f) {
+    const name = pq.trim()
+    if (!name) return
+    try {
+      const r = await api.post('/api/albums', { name, ids: [f.id] })
+      await loadAlbums()
+      used(r.id)
+      inAlbums = [...inAlbums, r.id]
+      toast(t('albums.added_one', { name }), { kind: 'success', action: { label: t('common.undo'), run: async () => {
+        await api.post(`/api/albums/${r.id}/items`, { remove: [f.id] })
+        inAlbums = inAlbums.filter((x) => x !== r.id)
+        toast(t('albums.undone', { name }))
+      } } })
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+    closePicker()
+  }
+  function openPicker() { pq = ''; picker = true }
+  function closePicker() { picker = false; pq = '' }
+  function albumKey(e) {
+    if (index < 0 || !data?.items?.[index]) return
+    // Escape closes only the picker, not the viewer below (listener order does not matter)
+    if (picker) { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); closePicker() } return }
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return
+    const f = data.items[index]
+    if (/^[1-9]$/.test(e.key)) {
+      const a = recentAlbums[Number(e.key) - 1]
+      if (a) { e.preventDefault(); toAlbum(f, a) }
+      else if (!albums.length || recentAlbums.length < Number(e.key)) { e.preventDefault(); openPicker() }
+    } else if (e.key === 'a' || e.key === 'A') { e.preventDefault(); openPicker() }
+  }
+  function pickerEnter(e) {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const f = data.items[index]
+    if (pickList.length && !(e.shiftKey && pq.trim())) { toAlbum(f, pickList[0]); closePicker() }
+    else newAlbum(f)
+  }
+
   function personChanged(e) {
     const id = Number(e.target.value)
     setPerson(id ? persons.find((p) => p.id === id) : null)
@@ -185,6 +274,32 @@
       </label>
     {/if}
     <label class="row check"><input type="checkbox" bind:checked={unreviewed} data-testid="review-unreviewed" />{t('review.unreviewed')}</label>
+    <label class="row check"><input type="checkbox" bind:checked={kept} data-testid="review-kept" />{t('review.only_kept')}</label>
+    <label class="row check"><input type="checkbox" bind:checked={noalbum} data-testid="review-noalbum" />{t('review.no_album')}</label>
+    <label class="field">{t('review.year')}
+      <select bind:value={year} data-testid="review-year">
+        <option value="">{t('review.all_years')}</option>
+        {#each facets.years as y}<option value={y.year}>{y.year} ({num(y.n)})</option>{/each}
+      </select>
+    </label>
+    <label class="field">{t('review.event')}
+      <select bind:value={event} data-testid="review-event" onchange={() => { if (event) place = '' }}>
+        <option value="">{t('review.all_events')}</option>
+        {#each facets.events as ev}<option value={String(ev.id)}>{ev.title} ({num(ev.n)})</option>{/each}
+      </select>
+    </label>
+    <label class="field">{t('review.scene')}
+      <select bind:value={scene} data-testid="review-scene">
+        <option value="">{t('review.all_scenes')}</option>
+        {#each facets.scenes || [] as sc}<option value={sc.scene}>{sc.label} ({num(sc.n)})</option>{/each}
+      </select>
+    </label>
+    <label class="field">{t('review.place')}
+      <select bind:value={place} data-testid="review-place" onchange={() => { if (place) event = '' }}>
+        <option value="">{t('review.all_places')}</option>
+        {#each facets.places as pl}<option value={pl.place}>{pl.place} ({num(pl.n)})</option>{/each}
+      </select>
+    </label>
     <div class="go">
       {#if data}
         <div class="small muted" data-testid="review-count">{t('review.count', { n: num(data.total), all: num(data.total_unfiltered) })}</div>
@@ -200,6 +315,7 @@
     <span><kbd>K</kbd> {t('review.key_keep')}</span><span><kbd>{t('keys.del')}</kbd> {t('review.key_remove')}</span>
     <span><kbd>←</kbd><kbd>→</kbd> {t('review.key_skip')}</span><span><kbd>I</kbd> {t('review.key_info')}</span>
     <span><kbd>Esc</kbd> {t('review.key_close')}</span>
+    <span><kbd>1</kbd>–<kbd>9</kbd> {t('review.key_album')}</span><span><kbd>A</kbd> {t('review.key_album_pick')}</span>
   </section>
   {#if session.kept || session.removed}
     <p class="small">{t('review.session', { k: session.kept, r: session.removed })}</p>
@@ -212,13 +328,22 @@
 {/if}
 
 {#if data && index >= 0 && data.items[index]}
-  <Lightbox items={data.items} bind:index onclose={close} onremove={remove} onkeep={keep}>
+  <Lightbox items={data.items} bind:index onclose={close} onremove={remove} onkeep={keep} keysoff={picker}>
     {#snippet bottom(f)}
       <BinStrip {bins} current={f} onpick={pick} oncheck={openCheck} resizable>
         <Filmstrip items={data.items} {index} onpick={(i) => (index = i)} onseries={series} />
       </BinStrip>
     {/snippet}
     {#snippet extra(f)}
+      <div class="rv" data-testid="review-albums">
+        <div class="small muted">{t('review.albums_title')}</div>
+        {#if inAlbums.length}<div data-testid="review-in-albums">{inAlbums.map((id) => albums.find((a) => a.id === id)?.name).filter(Boolean).join(', ')}</div>
+        {:else}<div class="small muted">{t('review.in_no_album')}</div>{/if}
+        <ol class="akeys" data-testid="review-album-keys">
+          {#each recentAlbums as a, i (a.id)}<li><kbd>{i + 1}</kbd> {a.name}</li>{/each}
+        </ol>
+        <button class="btn small" onclick={() => openPicker()} data-testid="review-album-open"><kbd>A</kbd> {t('review.key_album_pick')}</button>
+      </div>
       <div class="rv" data-testid="review-state">
         <div class="small muted">{t('review.state')}</div>
         <div>{f.bin ? t('bins.in_' + f.bin) : f.reviewed ? t('review.reviewed') : t('review.not_reviewed')}</div>
@@ -236,7 +361,36 @@
   </Lightbox>
 {/if}
 
+<svelte:window onkeydown={albumKey} />
+{#if picker && data && data.items[index]}
+  <div class="apick-wrap" role="presentation" onclick={(e) => e.target === e.currentTarget && closePicker()}>
+    <div class="apick card" role="dialog" aria-modal="true" aria-label={t('review.key_album_pick')} data-testid="album-picker">
+      <h3>{t('review.pick_title')}</h3>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="search" bind:value={pq} placeholder={t('review.pick_search')} onkeydown={pickerEnter} autofocus data-testid="album-picker-search" />
+      <div class="alist">
+        {#each pickList as a (a.id)}
+          <button class="aitem" onclick={() => { toAlbum(data.items[index], a); closePicker() }} data-testid="album-picker-item">
+            <span>{a.name}</span><span class="small muted">{inAlbums.includes(a.id) ? '✓ ' : ''}{num(a.n)}</span></button>
+        {/each}
+        {#if !pickList.length}<div class="small muted">{t('review.pick_none')}</div>{/if}
+      </div>
+      <button class="btn primary" disabled={!pq.trim()} onclick={() => newAlbum(data.items[index])} data-testid="album-picker-new">
+        <Icon name="album" size={16} />{pq.trim() ? t('review.pick_new_named', { name: pq.trim() }) : t('review.pick_new')}</button>
+      <div class="small muted">{t('review.pick_hint')}</div>
+    </div>
+  </div>
+{/if}
+
 <style>
+  .apick-wrap { position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; }
+  .apick { width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 18px; }
+  .apick h3 { margin: 0; }
+  .alist { display: flex; flex-direction: column; gap: 2px; max-height: 300px; overflow-y: auto; }
+  .aitem { display: flex; justify-content: space-between; gap: 10px; text-align: left; background: none; border: 0; color: var(--text);
+    padding: 8px 10px; border-radius: 8px; cursor: pointer; font: inherit; }
+  .aitem:hover, .aitem:first-child { background: var(--surface-2); }
+  .akeys { list-style: none; margin: 6px 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: .9rem; }
   .marks { margin: -6px 0 12px; }
   .coll { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; margin-bottom: 14px; }
   .pill { padding: 4px 12px; border-radius: 999px; font-size: .92rem; }

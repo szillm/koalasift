@@ -309,5 +309,15 @@
   "library.reason_updated": "Original was replaced: library copy updated, the old copy is in the library's cleanup folder",
   "library.reason_sync": "Library: {n} copied, {u} updated, {r} restored",
   "library.not_in_library": "This file is not a copy in the library.",
-  "library.nothing_selected": "Nothing selected."
+  "library.nothing_selected": "Nothing selected.",
+  "export.path_missing": "Choose a target folder for the export.",
+  "export.path_outside": "The export folder must lie inside the allowed areas: {roots}",
+  "export.path_in_source": "The export folder lies in the source “{name}”. Choose a folder outside the sources (a folder of its own inside a Nextcloud source is allowed).",
+  "export.path_contains_source": "The export folder contains the source “{name}”. Choose a folder of its own.",
+  "export.path_library": "The export folder must not lie inside the curated library (or contain it).",
+  "export.bad_sub": "Unknown subfolder setting.",
+  "export.not_writable": "Cannot write to {path}: {error}",
+  "export.not_set": "No export folder set yet.",
+  "export.busy": "An export is already running.",
+  "export.reason": "Albums exported: {n} files from {a} albums"
 }

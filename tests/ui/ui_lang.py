@@ -18,7 +18,7 @@ import ui_test as U
 
 check = U.check
 PAGES = ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
-         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "videos"]
+         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "library", "videos"]
 # words that only occur in German interface text (checked as whole words, case-sensitive)
 GERMAN = ["Übersicht", "Ordner", "Bilder", "Einstellungen", "Dubletten", "Sammelkorb", "Behalten",
           "Gesichtet", "Durchklicken", "Aufräumen", "Probelauf", "Quelle", "Quellen", "Rückgängig",
@@ -116,11 +116,23 @@ def main():
                      "soon", "roles", "info", "grid", "keys", "dry", "occ", "done", "setup", "login", "api",
                      "main", "actions", "worker", "paths", "integrity", "imaging", "access", "cleanup_view",
                      "review_state", "suggest", "auth", "faces", "classify", "catalog", "bins", "occ", "sources", "videos", "video",
-                     "events", "albums", "structure", "organize", "geo"}
+                     "events", "albums", "structure", "organize", "geo",
+                     "library", "workmode", "export"}
         key_rx = re.compile(r"\b(" + "|".join(sorted(prefixes)) + r")\.[a-z][a-z0-9_]*(\.[a-z0-9_]+)*\b")
         tokens = data_tokens(page)
         german_rx = re.compile(r"(?<![\wÄÖÜäöüß])(" + "|".join(map(re.escape, GERMAN)) + r")(?![\wÄÖÜäöüß])")
-        for name in PAGES:
+        # an album page too (sorting, grouping, suggestions); an album is created for the visit if none exists
+        albums = (api(page, "/api/albums") or {}).get("items", [])
+        tmp_album = None
+        if not albums:
+            tmp_album = page.evaluate("""async () => (await (await fetch('/api/albums', {method: 'POST',
+                headers: {'X-KoalaSift': '1', 'Content-Type': 'application/json'}, body: JSON.stringify({name: 'lang test'})})).json()).id""")
+            tokens.append("lang test")
+        extra = [f"albums?id={albums[0]['id'] if albums else tmp_album}"]
+        for a in albums:
+            tokens.append(a["name"])
+        tokens.sort(key=len, reverse=True)
+        for name in PAGES + extra:
             page.goto(U.URL + f"/#/{name}")
             page.wait_for_timeout(1500)
             text = visible_text(page)
@@ -135,6 +147,8 @@ def main():
             if name in ("overview", "folders", "settings"):
                 U.shot(page, f"30-en-{name}")
 
+        if tmp_album:
+            page.evaluate("async (i) => fetch('/api/albums/' + i, {method: 'DELETE', headers: {'X-KoalaSift': '1'}})", tmp_album)
         page.goto(U.URL + "/#/settings")
         page.wait_for_selector('[data-testid="settings-language"]')
         page.locator('[data-testid="settings-language"] [data-testid="lang-de"]').click()

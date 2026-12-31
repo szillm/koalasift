@@ -213,8 +213,6 @@ def library_of(rel: str) -> Library | None:
 # ---------------------------------------------------------------- filter "Quelle" in the views
 # set per request from the query parameter ?src=<prefix> (see main.py)
 SRC: contextvars.ContextVar[str | None] = contextvars.ContextVar("ks_src", default=None)
-
-
 def in_filter(path: str) -> bool:
     """True when no source filter is set or the path belongs to the chosen source."""
     src = SRC.get()
@@ -350,7 +348,43 @@ def public(lib: Library) -> dict:
     return {"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind, "path": lib.base,
             "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable, "mode": lib.mode,
             "online": ok, "offline_reason": why, "files": n, "id_file": bool(lib.uid),
-            "cleanup_dirname": cleanup_name(lib)}
+            "cleanup_dirname": cleanup_name(lib), "differs": lib.mode != work_mode(con)}
+
+
+# ---------------------------------------------------------------- work mode (header switch)
+def work_mode(con=None) -> str:
+    """Default mode for all sources ("cleanup" | "preserve"). A source may differ; it is then
+    marked in the list. Existing installations keep "cleanup" (the default preference)."""
+    from .db import get_prefs
+    m = get_prefs(con or get_con()).get("work_mode") or "cleanup"
+    return m if m in MODES else "cleanup"
+
+
+def set_work_mode(mode: str, apply: bool = True) -> dict:
+    """Switch the default mode. With apply, every source that follows the default gets the new
+    mode; a source with a mode of its own keeps it, also when the switch goes back and forth
+    (an archive never turns into "clean up" by switching the header). Nothing on disk changes
+    here (modes only decide what later actions do)."""
+    from .db import set_prefs
+    if mode not in MODES:
+        raise SourceError(tr("sources.unknown_mode"))
+    con = get_con()
+    old = work_mode(con)
+    changed = []
+    with _lock:
+        with tx(con):
+            for r in con.execute("SELECT id, name, mode, mode_own FROM st.sources").fetchall():
+                own = r["mode_own"] if r["mode_own"] is not None else int(r["mode"] != old)
+                if not apply:          # only the default changes: who matches it follows it from now on
+                    own = int(r["mode"] != mode)
+                elif not own and r["mode"] != mode:
+                    con.execute("UPDATE st.sources SET mode=? WHERE id=?", (mode, r["id"]))
+                    changed.append(r["name"])
+                con.execute("UPDATE st.sources SET mode_own=? WHERE id=?", (own, r["id"]))
+        set_prefs({"work_mode": mode}, con)
+    invalidate()
+    return {"mode": mode, "previous": old, "changed": changed,
+            "differs": [lib.name for lib in libraries(con) if lib.mode != mode]}
 
 
 def in_sql(lib: Library, col: str = "path") -> tuple[str, list]:
@@ -396,7 +430,7 @@ def create(data: dict) -> dict:
     role = data.get("role", "original")
     nc_user = data.get("nc_user") or None
     writable = bool(data.get("writable", True))
-    mode = data.get("mode", "cleanup")
+    mode = data.get("mode") or work_mode()
     if mode not in MODES:
         raise SourceError(tr("sources.unknown_mode"))
     rp, root = _validate(data.get("name", ""), kind, data.get("path", ""), nc_user, role, None)
@@ -419,10 +453,10 @@ def create(data: dict) -> dict:
         except OSError:
             uid = ""                              # not writable after all: identify by drive id
     with tx(con):
-        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at,mode) "
-                          "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at,mode,mode_own) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                           (prefix, data["name"].strip(), kind, rp, nc_user if kind == "nextcloud" else None, role,
-                           int(writable), uid, _fsid(root), time.time(), mode))
+                           int(writable), uid, _fsid(root), time.time(), mode, int(mode != work_mode(con))))
         sid = cur.lastrowid
     invalidate()
     _apply_role(prefix, role)
@@ -450,8 +484,11 @@ def update(sid: int, data: dict) -> dict:
         rp = lib.base
     con = get_con()
     with tx(con):
-        con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=?, mode=? WHERE id=?",
-                    (name.strip(), role, int(writable), rp, mode, sid))
+        own = con.execute("SELECT mode_own FROM st.sources WHERE id=?", (sid,)).fetchone()[0]
+        if "mode" in data or own is None:      # a mode chosen for the source: its own unless it is the default
+            own = int(mode != work_mode(con))
+        con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=?, mode=?, mode_own=? WHERE id=?",
+                    (name.strip(), role, int(writable), rp, mode, own, sid))
     invalidate()
     if role != lib.role:
         _apply_role(lib.prefix, role)

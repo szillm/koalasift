@@ -299,6 +299,19 @@ CREATE TABLE IF NOT EXISTS st.album_items (
     added_at REAL NOT NULL,
     PRIMARY KEY (album_id, sha)
 );
+CREATE TABLE IF NOT EXISTS st.album_export_items (  -- every copy written by the album export, see album_export.py
+    id INTEGER PRIMARY KEY,
+    album_id INTEGER NOT NULL,
+    sha TEXT NOT NULL,                      -- content of the picture
+    src_path TEXT NOT NULL,                 -- file it was copied from (index path)
+    root TEXT NOT NULL,                     -- export target folder at the time of the copy
+    rel TEXT NOT NULL,                      -- path of the copy below root (album folder / ... / name)
+    copy_sha TEXT NOT NULL,
+    size INTEGER, mtime REAL,
+    state TEXT NOT NULL DEFAULT 'ok',       -- ok | deleted (by the user) | modified (by the user)
+    copied_at REAL
+);
+CREATE INDEX IF NOT EXISTS st.album_export_items_album ON album_export_items(album_id, sha);
 CREATE TABLE IF NOT EXISTS st.libraries (       -- curated library targets (one for now), see library.py
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
@@ -346,6 +359,8 @@ MIGRATIONS = [
     ("main", "face_scan", "backend", "TEXT"),
     ("st", "sources", "mode", "TEXT NOT NULL DEFAULT 'cleanup'"),
     ("st", "persons", "main", "INTEGER NOT NULL DEFAULT 0"),   # main person: folder for pictures with several persons
+    ("st", "album_items", "pos", "REAL"),     # manual order in the album (NULL = by time added)
+    ("st", "sources", "mode_own", "INTEGER"),  # 1 = own mode (kept when the work mode is switched), 0 = follows, NULL = before 0.12
 ]
 
 

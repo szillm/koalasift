@@ -22,7 +22,7 @@
   $effect(() => { app.dataVersion; load() })
 
   async function refreshMe() { app.me = await api.get('/api/me') }
-  function add() { err = ''; edit = { name: '', kind: 'folder', path: '', nc_user: '', role: 'original', writable: true, mode: 'cleanup' } }
+  function add() { err = ''; edit = { name: '', kind: 'folder', path: '', nc_user: '', role: 'original', writable: true, mode: app.me?.work_mode || 'cleanup' } }
   function change(s) { err = ''; edit = { id: s.id, name: s.name, kind: s.kind, path: s.path, nc_user: s.nc_user || '', role: s.role, writable: s.writable, mode: s.mode || 'cleanup' } }
   async function save() {
     busy = true; err = ''
@@ -74,6 +74,8 @@
               <span class="badge {s.role === 'backup' ? 'backup' : 'original'}">{t('common.role.' + s.role)}</span>
               {#if !s.writable}<span class="badge neutral">{t('sources.readonly')}</span>{/if}
               {#if s.mode === 'preserve'}<span class="badge archive" data-testid="source-archive">{t('preserve.mode_preserve')}</span>{/if}
+              {#if s.differs}<span class="badge differs" title={t('workmode.differs_hint', { mode: t('workmode.' + (app.me?.work_mode || 'cleanup')) })}
+                data-testid="source-differs">{t('workmode.differs')}</span>{/if}
             </div>
             <div class="small muted path">{s.root} · {t('sources.files', { n: num(s.files) })}</div>
             {#if !s.online}<div class="small off" data-testid="source-offline-hint">{t('sources.offline_hint', { why: s.offline_reason })}</div>{/if}

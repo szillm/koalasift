@@ -2,18 +2,21 @@
 <!-- Copyright (c) 2026 szillm -->
 <script>
   // Albums (Organize, step 2): virtual albums, stored by picture content. Nothing is moved.
-  // List of albums; with ?id= the album (rename, delete, remove pictures). Pictures are added
-  // from an event ("Create album") or with "Add to album" on a selection (folder view, event).
+  // List of albums with the export as folders; with ?id= the album (rename, delete, remove
+  // pictures, sort / group, manual order by drag and drop, suggestions). Pictures are added from
+  // review mode (keys 1-9 / A), an event ("Create album") or "Add to album" on a selection.
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
   import { app, confirmDialog, toast } from '../lib/state.svelte.js'
-  import { num } from '../lib/format.js'
+  import { bytes, dateLong, num } from '../lib/format.js'
   import { go, route } from '../lib/router.svelte.js'
   import Icon from '../components/Icon.svelte'
   import ActionBar from '../components/ActionBar.svelte'
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import FolderBrowser from '../components/FolderBrowser.svelte'
+  import { storeSet } from '../lib/storage.js'
 
   const id = $derived(route.params.id ? Number(route.params.id) : null)
   let list = $state(null)
@@ -22,6 +25,102 @@
   let name = $state('')
   let editing = $state(false)
   const selected = new SvelteSet()
+
+  // ---- album view: sort, group, manual order
+  const view = (() => { try { return JSON.parse(localStorage.getItem('ks-album-view') || '{}') } catch { return {} } })()
+  let sort = $state(view.sort || 'manual')          // manual | date_asc | date_desc
+  let group = $state(view.group || '')               // '' | day | year | event | place | person
+  $effect(() => { storeSet('ks-album-view', JSON.stringify({ sort, group })) })
+  const gkey = (f) => {
+    if (group === 'day') return f.taken_at ? f.taken_at.slice(0, 10) : ''
+    if (group === 'year') return f.taken_at ? f.taken_at.slice(0, 4) : ''
+    if (group === 'event') return f.event || ''
+    if (group === 'place') return f.place || ''
+    if (group === 'person') return f.persons?.length ? f.persons.map((p) => p.name).sort().join(', ') : ''
+    return ''
+  }
+  const glabel = (k) => {
+    if (!k) return t(group === 'day' || group === 'year' ? 'common.no_date' : 'albums.group_none_' + group)
+    return group === 'day' ? dateLong(k) : k
+  }
+  const shown = $derived.by(() => {
+    if (!album?.items) return []
+    let list = [...album.items]
+    const byDate = (a, b) => (a.taken_at || '').localeCompare(b.taken_at || '') || a.order - b.order
+    if (sort === 'date_asc') list.sort(byDate)
+    else if (sort === 'date_desc') list.sort((a, b) => byDate(b, a))
+    if (group) {
+      const pos = new Map()
+      list.forEach((f) => { const k = gkey(f); if (!pos.has(k)) pos.set(k, pos.size) })
+      list = list.map((f, i) => ({ f, i, g: gkey(f) }))
+        .sort((a, b) => (a.g === '' ? 1e9 : pos.get(a.g)) - (b.g === '' ? 1e9 : pos.get(b.g)) || a.i - b.i).map((x) => x.f)
+    }
+    return list
+  })
+  const manual = $derived(sort === 'manual' && !group)
+  let dragFrom = $state(-1)
+  async function saveOrder(list) {
+    album.items = list
+    try { await api.put(`/api/albums/${id}/order`, { ids: list.map((f) => f.id) }) }
+    catch (e) { toast(e.message, { kind: 'error' }); app.dataVersion++ }
+  }
+  function move(from, to) {
+    if (from === to || from < 0 || to < 0 || to >= album.items.length) return
+    const list = [...album.items]
+    const [it] = list.splice(from, 1)
+    list.splice(to, 0, it)
+    saveOrder(list)
+  }
+  function drop(e, to) {
+    e.preventDefault()
+    const from = dragFrom >= 0 ? dragFrom : Number(e.dataTransfer?.getData('text/x-ks-pos') ?? -1)
+    dragFrom = -1
+    move(from, to)
+  }
+  async function takeSuggestion(sg) {
+    try {
+      const r = await api.post(`/api/albums/${id}/suggestion`, { kind: sg.kind, key: sg.key })
+      toast(t('albums.added', { n: r.added, name: album.name }), { kind: 'success', action: r.added_ids?.length ? { label: t('common.undo'),
+        run: async () => { await api.post(`/api/albums/${id}/items`, { remove: r.added_ids }); app.dataVersion++ } } : null })
+      app.dataVersion++
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+
+  // ---- export as folders
+  let exp = $state(null)
+  let ecfg = $state({ path: '', sub: '', prefix: false })
+  let eplan = $state(null)
+  let ebusy = $state(false)
+  let eerr = $state('')
+  $effect(() => {
+    app.dataVersion
+    if (id) return
+    api.get('/api/album-export').then((r) => { exp = r; ecfg = { ...r.config } }).catch(() => {})
+  })
+  async function saveExport() {
+    eerr = ''
+    try { const r = await api.put('/api/album-export', ecfg); ecfg = { ...r }; exp = { ...exp, config: r }; eplan = null; toast(t('export.saved'), { kind: 'success' }) }
+    catch (e) { eerr = e.message }
+  }
+  async function previewExport() {
+    eerr = ''; ebusy = true
+    try { eplan = await api.post('/api/album-export/preview', {}) } catch (e) { eerr = e.message }
+    ebusy = false
+  }
+  async function runExport() {
+    eerr = ''; ebusy = true
+    try {
+      const r = await api.post('/api/album-export/run', {})
+      if (r.dry_run) { eplan = r.plan; toast(t('export.dry_only'), { kind: 'warn' }) }
+      else {
+        toast(t('export.done', { n: r.copied }) + (r.errors.length ? ' ' + t('export.errors', { n: r.errors.length }) : ''),
+          { kind: r.errors.length ? 'warn' : 'success' })
+        eplan = null
+        app.dataVersion++
+      }
+    } catch (e) { eerr = e.message }
+    ebusy = false
+  }
 
   $effect(() => {
     app.dataVersion
@@ -84,15 +183,62 @@
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
         <button class="btn" onclick={() => takeOut([...selected])} data-testid="album-take-out"><Icon name="close" size={18} />{t('albums.take_out')}</button>
       </ActionBar>
+      {#if album.suggestions?.length}
+        <section class="card sugg" data-testid="album-suggestions">
+          <div class="small muted">{t('albums.sugg_title')}</div>
+          {#each album.suggestions as sg}
+            <div class="row srow" data-testid="album-suggestion">
+              <span class="grow">{t('albums.sugg_' + sg.kind, { name: sg.label, n: num(sg.n) })}</span>
+              <button class="btn small" onclick={() => takeSuggestion(sg)} data-testid="album-suggestion-add">{t('albums.sugg_add', { n: num(sg.n) })}</button>
+            </div>
+          {/each}
+        </section>
+      {/if}
       {#if !album.items.length}
         <div class="empty"><Icon name="album" size={48} /><h2>{t('albums.empty_album')}</h2><p>{t('albums.empty_album_hint')}</p></div>
       {:else}
-        <JustifiedGrid items={album.items} {selected} onopen={(i) => (open = i)} testid="album-tile" />
+        <div class="row tools" data-testid="album-tools">
+          <label class="field">{t('albums.sort')}
+            <select bind:value={sort} data-testid="album-sort">
+              {#each ['manual', 'date_asc', 'date_desc'] as o}<option value={o}>{t('albums.sort_' + o)}</option>{/each}
+            </select>
+          </label>
+          <label class="field">{t('albums.group')}
+            <select bind:value={group} data-testid="album-group">
+              <option value="">{t('albums.group_off')}</option>
+              {#each ['day', 'year', 'event', 'place', 'person'] as o}<option value={o}>{t('albums.group_' + o)}</option>{/each}
+            </select>
+          </label>
+          <span class="small muted grow">{manual ? t('albums.drag_hint') : t('albums.drag_off')}</span>
+        </div>
+        {#if manual}
+          <div class="mgrid" data-testid="album-manual">
+            {#each album.items as f, i (f.id)}
+              <div class="mtile" class:dragging={dragFrom === i} draggable="true" role="listitem"
+                ondragstart={(e) => { dragFrom = i; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/x-ks-pos', String(i)) }}
+                ondragend={() => (dragFrom = -1)} ondragover={(e) => e.preventDefault()} ondrop={(e) => drop(e, i)}
+                data-testid="album-tile" data-id={f.id}>
+                <button class="mimg" onclick={() => (open = i)} aria-label={f.name}>
+                  {#if thumbUrl(f)}<img src={thumbUrl(f)} alt="" loading="lazy" draggable="false" />{:else}<Icon name="image" size={28} />{/if}
+                </button>
+                <div class="mbar small">
+                  <span class="no">{i + 1}</span>
+                  <button class="icon-btn" disabled={i === 0} onclick={() => move(i, i - 1)} title={t('albums.move_earlier')} aria-label={t('albums.move_earlier')} data-testid="album-move-earlier"><Icon name="left" size={14} /></button>
+                  <button class="icon-btn" disabled={i === album.items.length - 1} onclick={() => move(i, i + 1)} title={t('albums.move_later')} aria-label={t('albums.move_later')} data-testid="album-move-later"><Icon name="right" size={14} /></button>
+                  <input type="checkbox" checked={selected.has(f.id)} onchange={(e) => (e.target.checked ? selected.add(f.id) : selected.delete(f.id))} aria-label={t('common.select')} />
+                </div>
+              </div>
+            {/each}
+          </div>
+        {:else}
+          <JustifiedGrid items={shown} {selected} onopen={(i) => (open = i)} testid="album-tile"
+            groupBy={group ? (f) => { const k = gkey(f); return { key: k || '~', label: glabel(k) } } : null} groupByDate={false} />
+        {/if}
       {/if}
     {/if}
   </div>
-  {#if album && open >= 0 && album.items[open]}
-    <Lightbox items={album.items} bind:index={open} onclose={() => (open = -1)} />
+  {#if album && open >= 0 && (manual ? album.items : shown)[open]}
+    <Lightbox items={manual ? album.items : shown} bind:index={open} onclose={() => (open = -1)} />
   {/if}
 {:else}
   <div class="page" data-testid="albums-page">
@@ -118,9 +264,48 @@
         {/each}
       </div>
     {/if}
-    <section class="card later" data-testid="albums-export-soon">
-      <Icon name="info" size={20} />
-      <div class="small">{t(app.me?.nextcloud ? 'albums.export_soon' : 'albums.export_soon_plain')} <span class="tag">{t('nav.soon')}</span></div>
+    <section class="card export" data-testid="albums-export">
+      <h2>{t('export.title')}</h2>
+      <p class="small muted">{t('export.hint')}</p>
+      <div class="ecols">
+        <div class="col">
+          <div class="small muted">{t('export.target')}</div>
+          <FolderBrowser bind:value={ecfg.path} />
+          <div class="small path" data-testid="export-path">{ecfg.path || '–'}</div>
+        </div>
+        <div class="col">
+          <label class="field">{t('export.sub')}
+            <select bind:value={ecfg.sub} data-testid="export-sub">
+              {#each ['', 'year', 'event'] as o}<option value={o}>{t('export.sub_' + (o || 'none'))}</option>{/each}
+            </select>
+          </label>
+          <label class="row check"><input type="checkbox" bind:checked={ecfg.prefix} data-testid="export-prefix" />{t('export.prefix')}</label>
+          <div class="row"><button class="btn" onclick={saveExport} disabled={!ecfg.path} data-testid="export-save">{t('common.save')}</button></div>
+        </div>
+      </div>
+      {#if eerr}<div class="small err" data-testid="export-error">{eerr}</div>{/if}
+      {#if exp?.config?.path}
+        <div class="row">
+          <button class="btn" onclick={previewExport} disabled={ebusy} data-testid="export-preview">{t('export.preview')}</button>
+          <button class="btn primary" onclick={runExport} disabled={ebusy} data-testid="export-run">{app.me?.dry_run ? t('export.run_dry') : t('export.run')}</button>
+          <span class="small muted">{t('export.copies', { n: num(exp.copies || 0) })}</span>
+        </div>
+        {#if app.me?.dry_run}<div class="small muted" data-testid="export-dry-note">{t('export.dry_note')}</div>{/if}
+      {/if}
+      {#if eplan}
+        <div class="eplan" data-testid="export-plan">
+          <div><b data-testid="export-plan-new">{num(eplan.counts.new)}</b> {t('export.p_new')} · <span data-testid="export-plan-bytes">{bytes(eplan.bytes)}</span>
+            · {t('export.p_free')} <span data-testid="export-plan-free">{eplan.free == null ? '–' : bytes(eplan.free)}</span>
+            · {t('export.p_unchanged', { n: num(eplan.counts.unchanged) })}
+            {#if eplan.counts.deleted || eplan.counts.modified} · {t('export.p_respected', { d: num(eplan.counts.deleted), m: num(eplan.counts.modified) })}{/if}</div>
+          {#if !eplan.enough_space}<div class="err small">{t('export.no_space')}</div>{/if}
+          <ul class="small" data-testid="export-plan-albums">
+            {#each eplan.albums as a}<li>{a.folder}/ – {t('export.p_album', { n: num(a.pictures), new: num(a.new) })}</li>{/each}
+          </ul>
+          {#if eplan.sample.length}<div class="small muted">{t('export.p_sample')}</div>
+            <ul class="small mono" data-testid="export-plan-sample">{#each eplan.sample.slice(0, 8) as r}<li>{r}</li>{/each}</ul>{/if}
+        </div>
+      {/if}
     </section>
   </div>
 {/if}
@@ -136,6 +321,25 @@
   .back { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; }
   .edit input { flex: 1; min-width: 200px; font-size: 1.2rem; }
   .new { gap: 8px; }
-  .later { display: flex; gap: 12px; align-items: center; margin-top: 18px; max-width: 760px; color: var(--text-2); }
-  .tag { font-size: .75rem; background: var(--surface-3); color: var(--muted); padding: 1px 8px; border-radius: 999px; margin-left: 6px; }
+  .export { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 980px; }
+  .export h2 { margin: 0; }
+  .ecols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .col { display: flex; flex-direction: column; gap: 8px; }
+  .check { gap: 8px; }
+  .path { word-break: break-all; }
+  .err { color: var(--danger, #e66); }
+  .eplan { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .eplan ul { margin: 0; padding-left: 18px; }
+  .mono { font-family: ui-monospace, monospace; }
+  .tools { gap: 14px; align-items: end; margin: 6px 0 12px; flex-wrap: wrap; }
+  .sugg { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; margin-bottom: 12px; }
+  .srow { gap: 10px; align-items: center; }
+  .mgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+  .mtile { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; cursor: grab; }
+  .mtile.dragging { opacity: .45; }
+  .mimg { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; background: var(--surface-2); border: 0; padding: 0; cursor: pointer; color: var(--muted); }
+  .mimg img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mbar { display: flex; align-items: center; gap: 2px; padding: 4px 6px; }
+  .mbar .no { min-width: 26px; color: var(--muted); }
+  .mbar input { margin-left: auto; }
 </style>

@@ -6,6 +6,7 @@
   import { app, cleanupDir } from '../lib/state.svelte.js'
   import { bytes, num } from '../lib/format.js'
   import Icon from '../components/Icon.svelte'
+  import { MODES, setWorkMode } from '../lib/workmode.js'
 
   let s = $state(null)
   let err = $state('')
@@ -22,6 +23,7 @@
     api.get('/api/stats').then((r) => { s = r; app.stats = r; err = '' }).catch((e) => (err = e.message))
     api.get('/api/flow').then((r) => (flow = r)).catch(() => {})
   })
+  const wm = $derived(app.me?.work_mode || 'cleanup')
   const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0)
 </script>
 
@@ -37,6 +39,20 @@
     {#if accessN}
       <a class="card occ" href="#/folders" data-testid="dash-access"><Icon name="warn" /> {t('dash.access', { n: num(accessN) })} <b>{t('dash.access_link')}</b></a>
     {/if}
+    <section class="modes" data-testid="dash-modes" aria-label={t('workmode.label')}>
+      {#each MODES as m}
+        <button class="mcard" class:on={wm === m} aria-pressed={wm === m} onclick={() => setWorkMode(m)} data-testid={`dash-mode-${m}`}>
+          <div class="mhead"><span class="radio"></span><b>{t('workmode.' + m)}</b>{#if wm === m}<span class="tag">{t('workmode.active')}</span>{/if}</div>
+          <div class="small"><span class="muted">{t('workmode.happens')}</span> {t('workmode.happens_' + m, { dir: cleanupDir() })}</div>
+          <div class="small"><span class="muted">{t('workmode.never')}</span> {t('workmode.never_' + m)}</div>
+        </button>
+      {/each}
+      <a class="mcard dry" class:on={app.me?.dry_run} href="#/settings" data-testid="dash-mode-dry">
+        <div class="mhead"><span class="dot"></span><b>{app.me?.dry_run ? t('top.dryrun') : t('top.live')}</b></div>
+        <div class="small">{t(app.me?.dry_run ? 'workmode.dry_on' : 'workmode.dry_off')}</div>
+        <div class="small muted">{t('workmode.dry_change')}</div>
+      </a>
+    </section>
     <section class="flow" data-testid="flow" aria-label={t('flow.title')}>
       <a class="step" href="#/folders" data-testid="flow-scan">
         <div class="no">1</div><div class="name">{t('flow.scan')}</div>
@@ -95,6 +111,18 @@
 </div>
 
 <style>
+  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .mcard { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;
+    color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .mcard:hover { text-decoration: none; border-color: var(--ks-anthrazit); }
+  .mcard.on { border-color: var(--text-2); background: var(--surface-2); }
+  .mhead { display: flex; align-items: center; gap: 8px; }
+  .radio { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--muted); flex-shrink: 0; }
+  .mcard.on .radio { border-color: var(--text); background: radial-gradient(var(--text) 40%, transparent 45%); }
+  .mcard .tag { font-size: .72rem; background: var(--surface-3); padding: 1px 8px; border-radius: 999px; margin-left: auto; }
+  .mcard.dry .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+  .mcard.dry.on { color: var(--amber); background: var(--amber-soft); border-color: transparent; }
+  .mcard.dry.on .small { color: var(--text); }
   .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-bottom: 20px; }
   .step { flex: 1 1 170px; min-width: 150px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
     padding: 14px; color: var(--text); display: flex; flex-direction: column; gap: 4px; transition: border-color .15s; }
