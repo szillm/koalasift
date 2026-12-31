@@ -18,6 +18,8 @@
   import Lightbox from '../components/Lightbox.svelte'
   import ToastInline from '../components/ToastInline.svelte'
   import Why from '../components/Why.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media } from '../lib/media.svelte.js'
 
   let occ = $state(null)
   let dirs = $state([])
@@ -42,7 +44,8 @@
   const PURGE_WORD = t('cleanup.purge_word')
 
   const img = (p, s) => `/api/cleanup/img?path=${encodeURIComponent(p)}&s=${s}`
-  const qs = $derived(new URLSearchParams(Object.entries({ folder, source, since, until }).filter(([, v]) => v)).toString())
+  const qs = $derived(new URLSearchParams(Object.entries({ folder, source, since, until, media: media.value === 'all' ? '' : media.value })
+    .filter(([, v]) => v)).toString())
   $effect(() => { folderOptions().then((r) => (folders = r)) })
   $effect(() => {
     app.dataVersion
@@ -59,7 +62,7 @@
   })
   const items = $derived(data?.items ?? [])
   const selItems = $derived(items.filter((i) => selected.has(i.id)))
-  const filtered = $derived(!!(folder || source || since || until))
+  const filtered = $derived(!!(folder || source || since || until || media.value !== 'all'))
   const groupBy = (it) => ({ key: it.group, label: it.group_label })
 
   async function copy(text) {
@@ -134,7 +137,8 @@
 </script>
 
 <div class="page">
-  <div class="page-head"><div class="grow"><h1>{t('cleanup.title')}</h1><div class="sub">{t(app.me?.nextcloud ? 'cleanup.sub_nc' : 'cleanup.sub', { c })}</div></div></div>
+  <div class="page-head"><div class="grow"><h1>{t('cleanup.title')}</h1><div class="sub">{t(app.me?.nextcloud ? 'cleanup.sub_nc' : 'cleanup.sub', { c })}</div></div>
+    <MediaFilter counts={data?.media_counts} /></div>
 
   {#if data}
     <section class="card summary" data-testid="cleanup-summary">

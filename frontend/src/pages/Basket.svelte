@@ -10,20 +10,24 @@
   import { go } from '../lib/router.svelte.js'
   import BinCheck from '../components/BinCheck.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media, withMedia } from '../lib/media.svelte.js'
 
   let bins = $state({ remove: [], keep: [] })
   let hidden = $state({ remove: 0, keep: 0 })
   let loaded = $state(false)
+  let counts = $state(null)
   let open = $state(null)          // { bin, index }
 
   async function load() {
-    const r = await api.get('/api/bins')
+    const r = await api.get(withMedia('/api/bins'))
     bins = { remove: r.remove, keep: r.keep }
+    counts = r.media_counts
     hidden = r.hidden
     loaded = true
     app.binsVersion = (app.binsVersion || 0) + 1
   }
-  $effect(() => { app.dataVersion; load() })
+  $effect(() => { app.dataVersion; media.value; load() })
 
   async function recheck(f, bin) {
     await api.post('/api/bins/put', { ids: [f.id], bin })
@@ -37,6 +41,7 @@
 <div class="page">
   <div class="page-head">
     <div class="grow"><h1><Term term="basket">{t('nav.basket')}</Term></h1><div class="sub">{t('bins.sub', { dir: cleanupDir() })}</div></div>
+    <MediaFilter {counts} />
   </div>
   {#if loaded}
     <BinCheck {bins} {hidden} onchange={load} onclose={() => history.length > 1 ? history.back() : go('review')}

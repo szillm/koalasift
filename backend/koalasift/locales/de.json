@@ -309,5 +309,15 @@
   "library.reason_updated": "Original wurde ersetzt: Bibliothekskopie aktualisiert, die alte Kopie liegt im Aufräum-Ordner der Bibliothek",
   "library.reason_sync": "Bibliothek: {n} kopiert, {u} aktualisiert, {r} wiederhergestellt",
   "library.not_in_library": "Diese Datei ist keine Kopie in der Bibliothek.",
-  "library.nothing_selected": "Nichts ausgewählt."
+  "library.nothing_selected": "Nichts ausgewählt.",
+  "export.path_missing": "Wähle einen Zielordner für den Export.",
+  "export.path_outside": "Der Exportordner muss in den freigegebenen Bereichen liegen: {roots}",
+  "export.path_in_source": "Der Exportordner liegt in der Quelle „{name}“. Wähle einen Ordner außerhalb der Quellen (in einer Nextcloud-Quelle ist ein eigener Ordner erlaubt).",
+  "export.path_contains_source": "Der Exportordner enthält die Quelle „{name}“. Wähle einen eigenen Ordner.",
+  "export.path_library": "Der Exportordner darf nicht in der Auswahl-Bibliothek liegen (und sie nicht enthalten).",
+  "export.bad_sub": "Unbekannte Unterordner-Einstellung.",
+  "export.not_writable": "In {path} kann nicht geschrieben werden: {error}",
+  "export.not_set": "Noch kein Exportordner festgelegt.",
+  "export.busy": "Ein Export läuft bereits.",
+  "export.reason": "Alben exportiert: {n} Dateien aus {a} Alben"
 }

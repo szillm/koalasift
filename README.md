@@ -6,7 +6,7 @@ Deutsch: [README.de.md](README.de.md)
 
 *Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
 
-**Version 0.11.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+**Version 0.12.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ![A broken image next to its intact copy](docs/screenshots/compare.png)
 
@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
 
-The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.11.0` instead of `latest` if you want to update deliberately.
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.12.0` instead of `latest` if you want to update deliberately.
 
 ## Docker Compose
 

@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, models, cleanup_view, occ, organize, review_state, sources, suggest
 import functools
-from .catalog import Row, get_catalog, public
+from .catalog import Row, cache_slot, get_catalog, public
 from .config import DEFAULT_PREFS, settings
 from .db import get_con, get_prefs, init_db, set_prefs, tx
 from .i18n import M, render, tr
@@ -65,18 +65,24 @@ def _set_session(request: Request, response: Response, data: dict) -> None:
 
 
 def filtered(*keys: str):
-    """Endpoint decorator: with ?src=<prefix> only entries of that source are returned
-    (keys = the lists in the result; 'total' follows the first one)."""
+    """Endpoint decorator: with ?src=<prefix> only entries of that source are returned, with
+    ?media=image|video only photos or videos (keys = the lists in the result; 'total' follows
+    the first one). media_counts: number per type before the media filter (all lists together)."""
     def deco(fn):
         @functools.wraps(fn)
         def wrapper(*a, **kw):
             res = fn(*a, **kw)
-            if sources.SRC.get() is None or not isinstance(res, dict):
+            if not isinstance(res, dict):
                 return res
-            for k in keys:
-                if isinstance(res.get(k), list):
+            lists = [k for k in keys if isinstance(res.get(k), list)]
+            if sources.SRC.get() is not None:
+                for k in lists:
                     res[k] = [x for x in res[k] if sources.in_filter(x.get("path", ""))]
-            if "total" in res and isinstance(res.get(keys[0]), list):
+            res["media_counts"] = sources.media_counts([x for k in lists for x in res[k]])
+            if sources.MEDIA.get() is not None:
+                for k in lists:
+                    res[k] = [x for x in res[k] if sources.media_ok(x)]
+            if (sources.SRC.get() is not None or sources.MEDIA.get() is not None) and "total" in res and keys[0] in lists:
                 res["total"] = len(res[keys[0]])
             return res
         return wrapper
@@ -101,6 +107,8 @@ async def auth_mw(request: Request, call_next):
     path = request.url.path
     src = request.query_params.get("src")
     sources.SRC.set(src if src is not None and src != "*" else None)
+    media = request.query_params.get("media")
+    sources.MEDIA.set(media if media in ("image", "video") else None)
     i18n.LANG.set(i18n.pick(request.headers.get("accept-language"),
                             None if path.startswith(_NO_PREFS_PATHS) else _saved_language()))
     if path.startswith("/api/"):
@@ -207,6 +215,7 @@ def me():
                        "online": sources.online(lib), "writable": lib.writable, "mode": lib.mode}
                       for lib in settings.libraries],
         "dry_run": prefs["dry_run"], "first_write_ack": prefs["first_write_ack"],
+        "work_mode": sources.work_mode(),
         "show_soon": prefs["show_soon"],
         "cleanup_dirname": _cleanup_dirname(),
         "wizard_done": prefs.get("wizard_done", False),
@@ -228,7 +237,8 @@ def prefs_get():
 def prefs_put(body: dict = Body(...)):
     clean: dict[str, Any] = {}
     for k, v in body.items():
-        if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend"):   # face model: /api/faces/backend
+        if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path"):
+            # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export
             continue
         d = DEFAULT_PREFS[k]
         try:
@@ -561,6 +571,23 @@ def sources_update(sid: int, body: dict = Body(...)):
         raise HTTPException(_source_status(e), str(e))
 
 
+@app.get("/api/work-mode")
+def work_mode_get():
+    mode = sources.work_mode()
+    return {"mode": mode, "differs": [{"id": lib.sid, "name": lib.name, "mode": lib.mode}
+                                      for lib in settings.libraries if lib.mode != mode]}
+
+
+@app.put("/api/work-mode")
+def work_mode_put(body: dict = Body(...)):
+    """Header switch "Clean up" / "Keep & Curate". apply=false only changes the default
+    (setup assistant: the new source already has its mode)."""
+    try:
+        return sources.set_work_mode(str(body.get("mode") or ""), bool(body.get("apply", True)))
+    except sources.SourceError as e:
+        raise HTTPException(400, str(e))
+
+
 @app.delete("/api/sources/{sid}")
 def sources_remove(sid: int):
     try:
@@ -577,6 +604,35 @@ def flow():
     reviewed images, basket, suggestions, persons and what waits in the cleanup folder."""
     con = get_con()
     cat = get_catalog()
+    # the numbers only change with the catalog (cache slots are reset on reload) or with the
+    # state rows below: cached by a cheap signature (large libraries: ~0.9 s -> a few ms);
+    # the cleanup folder is read from disk, so the cache also expires after a minute
+    slot = cache_slot("flow")
+    sig = tuple(con.execute(_FLOW_SIG).fetchone()) + (get_prefs(con).get("suggest_min_score"), _src_key())
+    hit = slot.get("v")
+    if hit and hit[0] == sig and time.time() - hit[1] < 60:
+        return hit[2]
+    out = _flow(con, cat)
+    slot["v"] = (sig, time.time(), out)
+    return out
+
+
+_FLOW_SIG = ("SELECT (SELECT COUNT(*) || ':' || TOTAL(at) FROM st.file_flags), "
+             "(SELECT COUNT(*) || ':' || TOTAL(at) FROM st.review_bin), "
+             "(SELECT COUNT(*) || ':' || TOTAL(at) FROM st.face_person), "
+             "(SELECT COUNT(*) || ':' || TOTAL(id) || ':' || TOTAL(length(IFNULL(name,'')) + length(IFNULL(mark,''))) FROM st.persons), "
+             "(SELECT COUNT(*) || ':' || TOTAL(at) FROM face_scan), "
+             "(SELECT COUNT(*) || ':' || TOTAL(at) FROM ai_scan), "
+             "(SELECT COUNT(*) || ':' || IFNULL(MAX(id), 0) || ':' || TOTAL(status = 'done') FROM st.actions), "
+             "(SELECT COUNT(*) || ':' || IFNULL(MAX(built_at), 0) FROM events), "
+             "(SELECT COUNT(*) FROM st.albums), (SELECT COUNT(*) FROM st.sources)")
+
+
+def _src_key():
+    return sources.SRC.get()
+
+
+def _flow(con, cat) -> dict:
     flagged = {p for (p,) in con.execute("SELECT path FROM st.file_flags WHERE flag='reviewed'")}
     binned = bins.paths(con)
     reviewed = sum(1 for f in cat.files.values() if f["path"] in flagged or f["path"] in binned)
@@ -789,6 +845,8 @@ def act_replace_bulk(body: dict = Body(...)):
     for it in allb:
         if only and it["id"] not in only:
             continue
+        if not sources.media_ok(it):            # media type filter of the page (?media=)
+            continue
         if it["accepted"] or it["severity"] != "certain" or not it["best"]:
             continue
         (skipped if it["best"]["rejected"] else todo).append(it)
@@ -997,8 +1055,10 @@ def library_selection(decision: str = "", reason: str = "", offset: int = 0, lim
     sel = _lib_call(library.selection)
     items = [i for i in sel["items"] if (not decision or i["decision"] == decision)
              and (not reason or i["reason"] == reason or (reason == "confirm" and i["confirm"]))]
+    mcounts = sources.media_counts(items)
+    items = [i for i in items if sources.media_ok(i)]
     return {"counts": sel["counts"], "reasons": sel["reasons"], "archives": sel["archives"], "total": len(items),
-            "items": items[offset:offset + max(1, min(limit, 1000))]}
+            "items": items[offset:offset + max(1, min(limit, 1000))], "media_counts": mcounts}
 
 
 @app.post("/api/library/plan")
@@ -1416,6 +1476,72 @@ def album_items(aid: int, body: dict = Body(...)):
     return albums.change(con, aid, [int(i) for i in body.get("add") or []], [int(i) for i in body.get("remove") or []])
 
 
+@app.put("/api/albums/{aid}/order")
+def album_order(aid: int, body: dict = Body(...)):
+    """Manual order (drag and drop in the album view): file ids in the new order."""
+    con = get_con()
+    if not con.execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    return {"n": albums.reorder(con, aid, [int(i) for i in body.get("ids") or []])}
+
+
+@app.post("/api/albums/{aid}/suggestion")
+def album_take_suggestion(aid: int, body: dict = Body(...)):
+    """Add the pictures of a suggestion (event or place) - only on the user's click."""
+    con = get_con()
+    if not con.execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    kind = body.get("kind")
+    if kind not in ("event", "place"):
+        raise HTTPException(400, tr("main.invalid_value", key="kind"))
+    ids = albums.suggestion_ids(con, aid, kind, body.get("key"))
+    return albums.change(con, aid, ids, [])
+
+
+@app.get("/api/file/{fid}/albums")
+def file_albums(fid: int):
+    return {"albums": albums.of_file(get_con(), fid)}
+
+
+# ---------------------------------------------------------------- album export (folders)
+def _export_call(fn, *a, **kw):
+    from . import library
+    try:
+        return fn(*a, **kw)
+    except library.LibraryError as e:
+        raise HTTPException(400, tr_marker(str(e)))
+
+
+@app.get("/api/album-export")
+def album_export_status():
+    from . import album_export
+    return album_export.status()
+
+
+@app.put("/api/album-export")
+def album_export_save(body: dict = Body(...)):
+    from . import album_export
+    return _export_call(album_export.save, body)
+
+
+@app.post("/api/album-export/preview")
+def album_export_preview(body: dict = Body(default={})):
+    from . import album_export
+    p = _export_call(album_export.plan, body.get("albums") or None)
+    p["new"] = p["new"][:200]
+    return p
+
+
+@app.post("/api/album-export/run")
+def album_export_run(body: dict = Body(default={})):
+    """Write the album folders (with the dry run switch on: only the plan)."""
+    from . import album_export
+    dry = _dry(body)
+    if not dry:
+        _write_guard(dry)
+    return _export_call(album_export.run, dry, body.get("albums") or None)
+
+
 # ---------------------------------------------------------------- Organize: folder structure
 @app.get("/api/structure/options")
 def structure_options():
@@ -1508,7 +1634,8 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
 @app.get("/api/review")
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
                 sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
-                limit: int | None = None):
+                limit: int | None = None, kept: bool = False, noalbum: bool = False, year: str = "",
+                event: int | None = None, place: str = "", scene: str = ""):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
     'reviewed' flag and not in one of the two review basket columns).
@@ -1535,6 +1662,9 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
         flags.setdefault(p, set()).add(fl)
     binned = bins.paths(con)
     items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
+    items = _review_more_filters(con, items, kept, noalbum, year, event, place, scene)
+    mcounts = sources.media_counts(items)
+    items = [f for f in items if sources.media_ok(f)]
     total_all = len(items)
     seen = lambda f: f["path"] in flags or f["path"] in binned  # noqa: E731
     if unreviewed:
@@ -1571,7 +1701,59 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             d.update(series[k])
         out.append(d)
     return {"items": out, "total": len(items), "offset": offset, "total_unfiltered": total_all,
-            "reviewed": sum(1 for f in items if seen(f))}
+            "reviewed": sum(1 for f in items if seen(f)), "media_counts": mcounts}
+
+
+def _review_more_filters(con, items: list, kept: bool, noalbum: bool, year: str, event: int | None, place: str,
+                         scene: str = "") -> list:
+    """Filters for sorting into albums: only kept / included pictures ("Keep" mark or the keep
+    column of the basket), pictures in no album yet, year, event, scene, place."""
+    if kept:
+        k = {p for (p,) in con.execute("SELECT path FROM st.file_flags WHERE flag='keep'")}
+        k |= {p for (p,) in con.execute("SELECT path FROM st.review_bin WHERE bin='keep'")}
+        items = [f for f in items if f["path"] in k]
+    if noalbum:
+        inalb = {s_ for (s_,) in con.execute("SELECT DISTINCT sha FROM st.album_items")}
+        items = [f for f in items if f["sha256"] not in inalb]
+    if year:
+        items = [f for f in items if (f.get("taken_at") or "")[:4] == year]
+    if scene:
+        shas = {s_ for (s_,) in con.execute("SELECT ef.sha FROM event_files ef JOIN events e ON e.id = ef.event_id "
+                                            "WHERE e.scene = ?", (scene,))}
+        items = [f for f in items if f["sha256"] in shas]
+    if event is not None or place:
+        if event is not None:
+            shas = {s_ for (s_,) in con.execute("SELECT sha FROM event_files WHERE event_id=?", (event,))}
+        else:
+            shas = {s_ for (s_,) in con.execute("SELECT ef.sha FROM event_files ef JOIN events e ON e.id = ef.event_id "
+                                                "WHERE e.place = ?", (place,))}
+        items = [f for f in items if f["sha256"] in shas]
+    return items
+
+
+@app.get("/api/review/facets")
+def review_facets():
+    """Choices for the review filters year / event / place (with counts, one per content)."""
+    con = get_con()
+    cat = get_catalog()
+    years: dict[str, int] = defaultdict(int)
+    for sha, ids in cat.by_sha.items():
+        f = cat.files.get(ids[0])
+        if f and f.get("taken_at"):
+            years[f["taken_at"][:4]] += 1
+    rows = _event_rows(con)
+    evs = [{"id": e["id"], "title": e["title"], "n": e["n"], "place": e.get("place") or ""} for e in rows]
+    places: dict[str, int] = defaultdict(int)
+    scenes: dict[str, list] = {}
+    for e in rows:
+        if e.get("place"):
+            places[e["place"]] += e["n"]
+        if e.get("scene"):
+            sc = scenes.setdefault(e["scene"], [e.get("scene_label") or e["scene"], 0])
+            sc[1] += e["n"]
+    return {"years": [{"year": y, "n": n} for y, n in sorted(years.items(), reverse=True)],
+            "events": evs, "places": [{"place": p, "n": n} for p, n in sorted(places.items())],
+            "scenes": [{"scene": k, "label": v[0], "n": v[1]} for k, v in sorted(scenes.items(), key=lambda kv: kv[1][0])]}
 
 
 def _ts(v):

@@ -70,6 +70,8 @@ def main():
             sys.exit(1)
         check("wizard: source added", step() == "dryrun" and "Photos" in page.inner_text('[data-testid="wizard-added"]'))
         check("wizard: dry run is on", page.is_checked('[data-testid="wizard-dry"]'))
+        me = page.request.get(U.URL + "/api/me").json()
+        check("wizard: the chosen mode becomes the work mode (header)", me.get("work_mode") == "preserve", str(me.get("work_mode")))
         U.shot(page, "wizard-3-dryrun")
         page.click('[data-testid="wizard-next"]')
         page.wait_for_timeout(500)

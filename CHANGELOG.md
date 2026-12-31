@@ -6,6 +6,44 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.12.0] – 2026-12-31
+
+### Added
+- **Work mode in the header:** a switch **Clean up** / **Keep & Curate** next to the dry run
+  indicator, also as cards on the overview with what happens and what never happens. It is the
+  default mode of all sources; a source with a mode of its own is marked **differs**. Switching
+  asks for confirmation (for **Clean up** the dialog says that pictures are moved into the
+  cleanup folder) and changes the sources that followed the default. The dry run stays a separate
+  safety switch for both modes. Existing installations stay on **Clean up**; the setup assistant
+  takes over the mode chosen for the first source.
+- **Sorting into albums while reviewing:** keys **1–9** add the picture to the most recently used
+  albums, **A** opens an album picker with search and **New album**; a short note confirms it and
+  offers undo. New review filters: only kept / included pictures, without album, year, event,
+  scene and place.
+- **Album view:** sort by date or keep your own order (drag and drop, or the arrows on each
+  picture), group by day, year, event, place or person; suggestions such as "Event X: 5 more
+  pictures" are only added on request.
+- **Album export as folders:** one folder per album in a target of your choice (below
+  `KS_ALLOWED_ROOTS`, not inside a source; a folder of its own inside a Nextcloud source is allowed
+  and excluded from the scan), optionally with subfolders per year or event and with the album
+  order as file name prefix (`001_`, `002_`, …). Same copy logic as the curated library: real
+  copies under a temporary name, checked by SHA-256, time stamps and EXIF kept, owner of the target
+  folder; exporting again only adds what is new, never deletes, never overwrites copies you changed
+  and does not write copies you deleted again; name conflicts get " (2)". Preview with number,
+  size and free space; the dry run applies; for a Nextcloud target only the export folder is queued
+  for `occ files:scan`.
+- **Media type filter "All / Photos / Videos":** the same switch in the page head of duplicates,
+  similar pictures, broken files, suggestions, review, basket, album view, curated library and
+  cleanup view, with the number per type. Actions follow the filter ("replace all", the
+  duplicate rule, applying and finishing the basket); the confirmation says that only the chosen
+  type is affected. The choice is remembered per browser and can be reset to **All** at any time;
+  keys **F** (photos), **V** (videos) and **Shift+A** (all) work outside the big views and text
+  fields. Live photo pairs count as photos, their video travels with them.
+
+### Changed
+- The overview's step counters are cached until something changes (large libraries: from about
+  0.9 s to a few milliseconds).
+
 ## [0.11.0] – 2026-12-31
 
 ### Added
@@ -147,6 +185,8 @@ First public release (beta).
   for pull requests, a trademark policy (TRADEMARKS.md), contributing guidelines, a code of
   conduct, a security policy and third-party notices (THIRD_PARTY_NOTICES.md).
 
+[0.12.0]: https://github.com/szillm/koalasift/releases/tag/v0.12.0
+[0.11.0]: https://github.com/szillm/koalasift/releases/tag/v0.11.0
 [0.10.1]: https://github.com/szillm/koalasift/releases/tag/v0.10.1
 [0.10.0]: https://github.com/szillm/koalasift/releases/tag/v0.10.0
 [0.9.0]: https://github.com/szillm/koalasift/releases/tag/v0.9.0

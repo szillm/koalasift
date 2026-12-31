@@ -8,10 +8,12 @@
   import { go, route } from '../lib/router.svelte.js'
   import Icon from './Icon.svelte'
   import PersonFilter from './PersonFilter.svelte'
+  import { MODES, setWorkMode } from '../lib/workmode.js'
 
   let { ontogglenav } = $props()
   let q = $state(route.page === 'folder' ? route.params.q || '' : '')
   const dry = $derived(app.me?.dry_run)
+  const wm = $derived(app.me?.work_mode || 'cleanup')
 
   function search(e) {
     e.preventDefault()
@@ -32,6 +34,12 @@
   <div class="spacer"></div>
   <SourceFilter />
   <PersonFilter />
+  <div class="wm" role="group" aria-label={t('workmode.label')} data-testid="workmode">
+    {#each MODES as m}
+      <button class="seg" class:on={wm === m} aria-pressed={wm === m} title={t('workmode.hint_' + m)}
+        onclick={() => setWorkMode(m)} data-testid={`workmode-${m}`}>{t('workmode.' + m)}</button>
+    {/each}
+  </div>
   <a href="#/settings" class="mode" class:dry title={dry ? t('top.dryrun_hint') : ''}>
     <span class="dot"></span>{dry ? t('top.dryrun') : t('top.live')}
   </a>
@@ -51,7 +59,12 @@
   .mode .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
   .mode.dry { background: var(--amber-soft); color: var(--amber); }
   .mode:hover { text-decoration: none; filter: brightness(1.1); }
+  .wm { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; flex-shrink: 0; }
+  .seg { background: none; border: 0; color: var(--text-2); font: inherit; font-size: .85rem; padding: 6px 12px; cursor: pointer; white-space: nowrap; }
+  .seg.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+  .seg:hover:not(.on) { background: var(--surface-2); }
   .menu { display: none; }
   @media (max-width: 960px) { .menu { display: inline-grid; } }
+  @media (max-width: 760px) { .seg { font-size: .75rem; padding: 6px 8px; } }
   @media (max-width: 600px) { .mode { font-size: 0; padding: 8px; } .mode .dot { width: 10px; height: 10px; } }
 </style>

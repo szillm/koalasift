@@ -13,6 +13,9 @@
   import Modal from '../components/Modal.svelte'
   import { previewUrl } from '../lib/api.js'
   import Icon from '../components/Icon.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media, withMedia } from '../lib/media.svelte.js'
+  import { scopeNote } from '../lib/media-scope.js'
   import CompareView from '../components/CompareView.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
@@ -36,7 +39,7 @@
   async function load() {
     const my = ++seq
     const kind = tab || 'with'
-    const r = await api.get(withPerson(`/api/broken?kind=${kind}`))
+    const r = await api.get(withMedia(withPerson(`/api/broken?kind=${kind}`)))
     if (my !== seq) return            // a newer request is underway
     if (!tab) {
       const c = r.counts
@@ -58,7 +61,8 @@
   $effect(() => {
     app.dataVersion
     personFilter.id
-    untrack(load)
+    media.value
+    untrack(() => { selected.clear(); load() })
   })
 
   async function openDetail(i) { cur = i; await loadDetail() }
@@ -98,11 +102,12 @@
     await perform((api) => api.post('/api/actions/replace', { broken_id: detail.file.id, candidate_id: chosen, confirm_unsure: confirm }))
   }
   async function replaceAll() {
-    const n = data.counts.with
-    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() }), { okLabel: t('broken.bulk') })
+    // with a media type chosen only pictures / videos of that type are replaced
+    const n = media.value === 'all' ? data.counts.with : (await api.get(withMedia(withPerson('/api/broken?kind=with')))).items.length
+    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() }) + scopeNote(), { okLabel: t('broken.bulk') })
     if (!ok) return
     let r
-    try { r = await api.post(withPerson('/api/actions/replace_bulk'), {}) } catch (e) { toast(e.message, { kind: 'error' }); return }
+    try { r = await api.post(withMedia(withPerson('/api/actions/replace_bulk')), {}) } catch (e) { toast(e.message, { kind: 'error' }); return }
     if (r.dry_run) { await showDryRun({ plan: r.plan, errors: r.errors }); return }
     toast(t('done.replaced_n', { n: num(r.done.length) }), {
       kind: r.errors.length ? 'warn' : 'success', group: 'done-replaced', n: r.done.length,
@@ -128,6 +133,7 @@
 <div class="page">
   <div class="page-head">
     <div class="grow"><h1>{t('broken.title')}</h1><div class="sub">{t('broken.sub')}</div></div>
+    <MediaFilter counts={data?.media_counts} />
     {#if data}
       <div class="tabs">
         {#each TABS as k}
