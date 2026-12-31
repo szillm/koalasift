@@ -8,3 +8,6 @@ export function storeSet(key, value) {
 export function sessionSet(key, value) {
   try { sessionStorage.setItem(key, value) } catch { /* not remembered */ }
 }
+export function storeGet(key) {
+  try { return localStorage.getItem(key) } catch { return null }
+}

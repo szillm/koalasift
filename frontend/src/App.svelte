@@ -32,13 +32,19 @@
   import Kept from './pages/Kept.svelte'
   import Reviewed from './pages/Reviewed.svelte'
   import Library from './pages/Library.svelte'
+  import Inbox from './pages/Inbox.svelte'
+  import Stats from './pages/Stats.svelte'
+  import Dates from './pages/Dates.svelte'
+  import Swipe from './pages/Swipe.svelte'
+  import { preferSwipe } from './lib/mobile.js'
+  import { go } from './lib/router.svelte.js'
   import Wizard from './components/Wizard.svelte'
 
   const pages = {
     overview: Overview, folders: Folders, folder: FolderView, broken: Broken, dupes: Dupes,
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
-    events: Events, albums: Albums, structure: Structure, library: Library,
+    events: Events, albums: Albums, structure: Structure, library: Library, inbox: Inbox, stats: Stats, dates: Dates, swipe: Swipe,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped
@@ -80,6 +86,18 @@
       }
     } catch (e) { /* ignore */ }
   }
+
+  // phones start in the swipe view (once per visit, only from the start page; the choice of the
+  // normal view is remembered per browser)
+  const startPage = !location.hash || location.hash === '#/' || location.hash.startsWith('#/overview')
+  let swipeChecked = false
+  $effect(() => {
+    if (app.authed && !swipeChecked) {
+      swipeChecked = true
+      const wizard = !app.me?.wizard_done && !(app.me?.libraries || []).length
+      if (startPage && preferSwipe() && !wizard) go('swipe')
+    }
+  })
 
   onMount(() => {
     loadMe()

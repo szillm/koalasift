@@ -14,6 +14,7 @@
   const sections = [
     { title: 'nav.section_clean', items: [
       { id: 'overview', icon: 'overview' },
+      { id: 'inbox', icon: 'inbox' },
       { id: 'folders', icon: 'folder' },
       { id: 'broken', icon: 'broken' },
       { id: 'dupes', icon: 'dupes' },
@@ -33,6 +34,8 @@
     ] },
   ]
   const tools = [
+    { id: 'dates', icon: 'clock' },
+    { id: 'stats', icon: 'bars' },
     { id: 'log', icon: 'log' },
     { id: 'settings', icon: 'settings' },
   ]
@@ -44,6 +47,16 @@
     if (app.authed) api.get('/api/bins/counts').then((c) => (basket = c.remove + c.keep)).catch(() => {})
   })
   const running = $derived(job && ['running', 'paused', 'queued'].includes(job.status))
+  // inbox counter "X neu" and the notice about a new version (at most one check a day, server side)
+  let inboxN = $state(0)
+  let update = $state(null)
+  $effect(() => {
+    app.dataVersion; app.binsVersion; route.page
+    if (app.authed) api.get('/api/inbox/count').then((r) => (inboxN = r.n)).catch(() => {})
+  })
+  $effect(() => { if (app.authed && app.me?.update_check === 'on') api.get('/api/updates').then((r) => (update = r)).catch(() => {}) })
+  // planned areas ("Coming soon"), hidden with the setting show_soon
+  const soon = [{ id: 'map', icon: 'map' }, { id: 'immich', icon: 'cloud' }, { id: 'icloud', icon: 'cloud' }]
 </script>
 
 <aside class="sidebar">
@@ -56,14 +69,25 @@
       <div class="sec" data-testid="nav-section"><span>{t(sec.title)}</span></div>
       {#each sec.items as it}{@render link(it)}{/each}
     {/each}
+    {#if app.me?.show_soon !== false}
+      <div class="soonhead" data-testid="nav-soon"><span>{t('nav.soon')}</span></div>
+      {#each soon as it}
+        <span class="soonitem" title={t('soon.' + it.id + '_hint')} data-testid={`nav-soon-${it.id}`}><Icon name={it.icon} /><span>{t('soon.' + it.id)}</span></span>
+      {/each}
+    {/if}
     <div class="sep"></div>
     {#each tools as it}{@render link(it)}{/each}
   </nav>
+  {#if update?.newer}
+    <a class="update" href={update.notes || '#/settings'} target={update.notes ? '_blank' : undefined} rel="noopener" data-testid="update-hint"
+      title={t('updates.how', { cmd: update.command })}>{t('updates.available', { v: update.latest })}</a>
+  {/if}
   {#snippet link(it)}
     <a href={`#/${it.id}`} class:active={active === it.id} onclick={onnavigate} data-testid={`nav-${it.id}`}>
       <Icon name={it.icon} />
       <span>{t('nav.' + it.id)}</span>
       {#if it.id === 'basket' && basket}<span class="count" data-testid="basket-count">{num(basket)}</span>{/if}
+      {#if it.id === 'inbox' && inboxN}<span class="count new" data-testid="inbox-count">{t('inbox.n_new', { n: num(inboxN) })}</span>{/if}
     </a>
   {/snippet}
   {#if running}
@@ -95,6 +119,10 @@
     letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
   .sec:first-child { margin-top: 0; }
   .sep { height: 1px; background: var(--border); margin: 12px 0 8px 14px; }
+  .soonhead { margin: 14px 0 4px; padding: 0 2px 0 14px; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .soonitem { display: flex; align-items: center; gap: 14px; padding: 7px 14px 7px 26px; margin-left: -12px; color: var(--muted); opacity: .6; cursor: default; font-size: .92rem; }
+  .update { display: block; margin: 8px 12px; padding: 6px 10px; border-radius: 8px; font-size: .8rem; background: var(--surface); color: var(--text); }
+  .count.new { background: var(--ks-accent, #2a7); color: #fff; }
   .count { margin-left: auto; font-size: .75rem; background: var(--surface-3); padding: 1px 8px; border-radius: 999px; color: var(--text); }
   .job { margin-top: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px; color: var(--text); }
   .job:hover { text-decoration: none; border-color: var(--ks-muted); }

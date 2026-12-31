@@ -119,7 +119,8 @@ def _signature(con) -> tuple:
     c = con.execute("SELECT MAX(id), COUNT(*) FROM st.actions").fetchone()
     d = con.execute("SELECT group_concat(path || ':' || IFNULL(mode,'') || ':' || IFNULL(role,''), '|') "
                     "FROM st.folders").fetchone()
-    return tuple(a) + tuple(b) + tuple(c) + tuple(d)
+    e = con.execute("SELECT COUNT(*), MAX(at), SUM(LENGTH(new)) FROM st.date_fixes").fetchone()
+    return tuple(a) + tuple(b) + tuple(c) + tuple(d) + tuple(e)
 
 
 def get_catalog() -> Catalog:
@@ -128,6 +129,8 @@ def get_catalog() -> Catalog:
     with _lock:
         if _cache["sig"] != sig:
             rows = compact_rows(con.execute(SCOPED_SQL))
+            from .dates import apply_to_rows
+            apply_to_rows(con, rows)             # corrected capture dates (dates.py)
             for k in [k for k in _cache if k not in ("sig", "cat")]:
                 del _cache[k]                # every cache slot lives as long as this catalog
             _cache["cat"] = Catalog(rows)
@@ -150,6 +153,7 @@ def public(f: dict) -> dict:
         "id": f["id"], "path": f["path"], "folder": f["folder"], "name": f["name"],
         "size": f["size"], "width": w, "height": h, "format": f.get("format"),
         "taken_at": f.get("taken_at"), "make": f.get("make"), "model": f.get("model"),
+        "date_fixed": f.get("date_fixed"),
         "software": f.get("software"), "has_gps": bool(f.get("has_gps")),
         "integrity": f.get("integrity"), "integrity_detail": render(f.get("integrity_detail")),
         "severity": severity_of(f), "intact_fraction": f.get("intact_fraction"),

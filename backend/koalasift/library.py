@@ -97,8 +97,10 @@ def _row(r) -> dict:
         nm = NM.normalize(json.loads(r["naming"])) if "naming" in r.keys() and r["naming"] else NM.normalize({})
     except (ValueError, NM.NamingError):
         nm = NM.normalize({})
+    from . import exportopts as EO
+    opts = EO.parse(r["export_opts"] if "export_opts" in r.keys() else None)
     return {"id": r["id"], "name": r["name"], "path": r["path"], "template": r["template"],
-            "created_at": r["created_at"], "synced_at": r["synced_at"], "naming": nm}
+            "created_at": r["created_at"], "synced_at": r["synced_at"], "naming": nm, "export_opts": opts}
 
 
 def get(con=None) -> dict | None:
@@ -152,13 +154,19 @@ def save(data: dict) -> dict:
     except NM.NamingError as e:
         raise LibraryError(str(e)) from None
     nmj = json.dumps(nm, sort_keys=True)
+    from . import exportopts as EO
+    try:        # export options (HEIC -> JPEG, smaller, without GPS): same as the album export
+        opts = EO.normalize(data["export_opts"] if data.get("export_opts") is not None else (cur or {}).get("export_opts"))
+    except EO.OptionsError as e:
+        raise LibraryError(str(e)) from None
+    oj = json.dumps(opts, sort_keys=True)
     with tx(con):
         if cur:
-            con.execute("UPDATE st.libraries SET name=?, path=?, template=?, naming=? WHERE id=?",
-                        (name, path, template, nmj, cur["id"]))
+            con.execute("UPDATE st.libraries SET name=?, path=?, template=?, naming=?, export_opts=? WHERE id=?",
+                        (name, path, template, nmj, oj, cur["id"]))
         else:
-            con.execute("INSERT INTO st.libraries(name, path, template, naming, created_at) VALUES(?,?,?,?,?)",
-                        (name, path, template, nmj, time.time()))
+            con.execute("INSERT INTO st.libraries(name, path, template, naming, export_opts, created_at) VALUES(?,?,?,?,?,?)",
+                        (name, path, template, nmj, oj, time.time()))
     _exclude_from_scan(con, path)
     return get(con)
 
@@ -382,7 +390,9 @@ def plan(con=None, samples: int = 40) -> dict:
     root = lib["path"]
     new, updates, deleted, modified, unchanged = [], [], [], [], 0
     from . import naming as NM
+    from . import exportopts as EO
     nm = lib["naming"]
+    eo = lib["export_opts"]
     inc = [cat.files[it["id"]] for it in sel["items"] if it["decision"] == "include"]
     nums = NM.numbers(inc, nm) if not NM.is_original(nm) else {}
     for it in sel["items"]:
@@ -404,7 +414,7 @@ def plan(con=None, samples: int = 40) -> dict:
             st = old["state"] if old["state"] in ("deleted", "modified") else _copy_state(root, old)
             if st == "ok":
                 updates.append({"id": old["id"], "file_id": f["id"], "src": f["path"], "sha": f["sha256"],
-                                "rel": old["rel"], "size": f.get("size") or 0})
+                                "rel": old["rel"], "size": EO.estimate(f, eo), "fx": EO.fx(f)})
             continue
         ev = ev_of.get(f["sha256"])
         when = (f.get("taken_at") or "")[:10]
@@ -418,13 +428,15 @@ def plan(con=None, samples: int = 40) -> dict:
                                                     "person": vals["person"]})
         else:
             name = clean_name(f["name"])
+        name = EO.out_name(name, f, eo)
         rel = posixpath.join(folder, name) if folder else name
         rel = NM.unique(rel, taken, lambda x: os.path.lexists(os.path.join(root, x)))
         taken.add(rel.lower())
         # IMG_1.xmp -> <new stem>.xmp, IMG_1.jpg.xmp -> <new name>.xmp, IMG_1.MOV -> <new stem>.MOV
         comps = [{"src": c, "rel": NM.companion_rel(f["name"], c, rel)} for c in _companions(f)]
-        new.append({"file_id": f["id"], "src": f["path"], "sha": f["sha256"], "rel": rel, "size": f.get("size") or 0,
-                    "media": f.get("media") or "image", "companions": comps})
+        new.append({"file_id": f["id"], "src": f["path"], "sha": f["sha256"], "rel": rel, "size": EO.estimate(f, eo),
+                    "media": f.get("media") or "image", "companions": comps, "fx": EO.fx(f),
+                    "converted": EO.needs(f, eo), "opts_skipped": EO.skipped(f, eo)})
     try:
         probe = root
         while not os.path.exists(probe) and probe != "/":
@@ -442,7 +454,10 @@ def plan(con=None, samples: int = 40) -> dict:
             "counts": {"new": len(new), "updates": len(updates), "deleted": len(deleted), "modified": len(modified),
                        "unchanged": unchanged, "skipped": sel["counts"]["skip"], "confirm": sel["counts"]["confirm"],
                        "videos": sum(1 for n in new if n["media"] == "video"),
-                       "companions": sum(len(n["companions"]) for n in new)},
+                       "companions": sum(len(n["companions"]) for n in new),
+                       "converted": sum(1 for n in new if n["converted"]),
+                       "opts_skipped": sum(1 for n in new if n["opts_skipped"])},
+            "export_opts": eo,
             "bytes": need, "free": free, "enough_space": free is None or free > need * 1.05 + 50 * 1024 * 1024,
             "sample": [n["rel"] for n in new[:samples]], "folders": [{"folder": k or "/", "n": v} for k, v in tree],
             "reasons": sel["reasons"]}
@@ -504,6 +519,8 @@ def _occ(con, lib: dict) -> None:
 def sync(dry_run: bool, only_restore: list[int] | None = None) -> dict:
     """Carry out the plan (or the restore of missing copies). Dry run: the plan only."""
     from .paths import abs_path
+    from .catalog import get_catalog
+    from . import exportopts as EO
     con = get_con()
     p = plan(con)
     lib = p["library"]
@@ -530,7 +547,8 @@ def sync(dry_run: bool, only_restore: list[int] | None = None) -> dict:
         now = time.time()
         for n in p["new"]:
             try:
-                sha, size, mtime = _copy(str(abs_path(n["src"])), os.path.join(root, n["rel"]), n["sha"], owner)
+                sha, size, mtime = EO.write(str(abs_path(n["src"])), os.path.join(root, n["rel"]), n["fx"], lib["export_opts"],
+                                            n["sha"], owner)
                 with tx(con):
                     con.execute("INSERT OR REPLACE INTO st.library_items(library_id, sha, src_path, rel, copy_sha, size, mtime, "
                                 "state, kind, copied_at) VALUES(?,?,?,?,?,?,?,'ok','main',?)",
@@ -547,8 +565,8 @@ def sync(dry_run: bool, only_restore: list[int] | None = None) -> dict:
                         errors.append({"src": c["src"], "error": str(e)[:200]})
                 copied += 1
                 _run["bytes"] += n["size"]
-            except (OSError, FileExistsError) as e:
-                errors.append({"src": n["src"], "error": str(e)[:200]})
+            except (OSError, FileExistsError, ValueError) as e:
+                errors.append({"src": n["src"], "error": tr_render(str(e))[:200]})
             _run["done"] += 1
         for u in p["updates"]:
             old_abs = os.path.join(root, u["rel"])
@@ -562,7 +580,7 @@ def sync(dry_run: bool, only_restore: list[int] | None = None) -> dict:
                     bak_rel = os.path.relpath(bak_abs, root)
                 os.rename(old_abs, bak_abs)               # old copy kept in the library's cleanup folder
                 try:
-                    sha, size, mtime = _copy(str(abs_path(u["src"])), old_abs, u["sha"], owner)
+                    sha, size, mtime = EO.write(str(abs_path(u["src"])), old_abs, u["fx"], lib["export_opts"], u["sha"], owner)
                 except Exception:
                     os.rename(bak_abs, old_abs)
                     raise
@@ -585,7 +603,9 @@ def sync(dry_run: bool, only_restore: list[int] | None = None) -> dict:
                     rel = f"{stem} (2){ext}"
                     dst = os.path.join(root, rel)
                 src = d["src"]
-                sha, size, mtime = _copy(str(abs_path(src)), dst, r["sha"], owner)
+                fs = get_catalog().by_sha.get(r["sha"]) or []
+                f0 = get_catalog().files[fs[0]] if fs else {}
+                sha, size, mtime = EO.write(str(abs_path(src)), dst, EO.fx(f0), lib["export_opts"], r["sha"], owner)
                 with tx(con):
                     con.execute("UPDATE st.library_items SET rel=?, copy_sha=?, size=?, mtime=?, state='ok', src_path=?, "
                                 "copied_at=? WHERE id=?", (rel, sha, size, mtime, src, now, d["id"]))

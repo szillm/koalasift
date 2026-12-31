@@ -97,7 +97,7 @@
     <label class="field">{t('review.category')}
       <select bind:value={cat} data-testid="reset-cat">
         <option value="any">{t('review.any_suggestion')}</option>
-        {#each ['meme', 'screenshot', 'greeting', 'document', 'poor'] as c}<option value={c}>{t('sugg.cat.' + c)}</option>{/each}
+        {#each ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed'] as c}<option value={c}>{t('sugg.cat.' + c)}</option>{/each}
         <option value="whatsapp">{t('sugg.cat.whatsapp')}</option>
       </select>
     </label>

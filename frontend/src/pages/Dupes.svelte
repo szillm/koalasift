@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { backupNote } from '../lib/backup.js'
   import { srcLabel, isPreserved } from '../lib/sources.svelte.js'
   import { personFilter } from '../lib/person.svelte.js'
   import { t } from '../lib/i18n.js'
@@ -85,14 +86,14 @@
     const payload = groups.map((g) => ({ key: g.key, ids: g.ids, remove: removeSets[g.key] || [] })).filter((g) => g.remove.length)
     const n = payload.reduce((s, g) => s + g.remove.length, 0)
     if (!n) return
-    if (groups.length > 1 && !(await confirmDialog(t('dupes.apply_page'), t('dupes.apply_confirm', { n, g: payload.length }) + scopeNote()))) return
+    if (groups.length > 1 && !(await confirmDialog(t('dupes.apply_page'), t('dupes.apply_confirm', { n, g: payload.length }) + scopeNote() + (await backupNote())))) return
     await perform((api) => api.post('/api/dupes/apply', { groups: payload }))
   }
   async function previewRule() {
     rulePreview = await api.post(withMedia('/api/dupes/rule/preview'), { threshold, mode, keep_folder: ruleKeep, remove_folder: ruleRemove })
   }
   async function applyRule() {
-    if (!(await confirmDialog(t('dupes.rule_apply'), t('dupes.rule_result', { n: num(rulePreview.remove.length), g: num(rulePreview.groups.length), s: bytes(rulePreview.bytes) }) + scopeNote(), { danger: true }))) return
+    if (!(await confirmDialog(t('dupes.rule_apply'), t('dupes.rule_result', { n: num(rulePreview.remove.length), g: num(rulePreview.groups.length), s: bytes(rulePreview.bytes) }) + scopeNote() + (await backupNote()), { danger: true }))) return
     await perform((api) => api.post(withMedia('/api/dupes/rule/apply'), { threshold, mode, keep_folder: ruleKeep, remove_folder: ruleRemove }))
     rulePreview = null
   }

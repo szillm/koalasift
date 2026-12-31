@@ -23,12 +23,12 @@ import re
 
 import numpy as np
 
-from . import classify
+from . import classify, failed
 from .catalog import get_catalog, has_camera, public, severity_of
 from .db import get_con, get_prefs
 from .i18n import tr
 
-CATS = ("meme", "screenshot", "greeting", "document", "poor")
+CATS = ("meme", "screenshot", "greeting", "document", "poor", "failed")
 _WA = re.compile(r"^(img|vid)-\d{8}-wa\d+", re.I)
 _WA_NAME = re.compile(r"^(img|vid)-\d{8}-wa\d+|^whatsapp (image|video) \d{4}-\d{2}-\d{2}", re.I)
 WA_SIZES = (1280, 1600, 2560, 4096)      # long edge after WhatsApp's recompression (standard / HD)
@@ -99,7 +99,9 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
     image be in", e.g. for filtering reviewed images or resetting the review by category."""
     con = get_con()
     cat = get_catalog()
-    min_score = float(get_prefs(con).get("suggest_min_score", 0.6))
+    prefs = get_prefs(con)
+    min_score = float(prefs.get("suggest_min_score", 0.6))
+    fth = failed.thresholds(prefs)
     keep_flags = {r[0] for r in con.execute("SELECT path FROM st.file_flags WHERE flag='keep'")}
     keep_flags |= {r[0] for r in con.execute("SELECT path FROM st.review_bin WHERE bin='keep'")}
     # already in the "remove" bin of the shared basket: not listed twice
@@ -114,6 +116,7 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
     items, counts = [], {c: 0 for c in CATS}
     counts["protected"] = 0
     counts["in_basket"] = 0
+    counts["failed_certain"] = counts["failed_suspect"] = 0
     for f in files:
         if severity_of(f) == "certain" or (f["path"] in keep_flags and not include_all):
             continue
@@ -204,6 +207,15 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
                 why["poor"] = why["poor"] + [w for _, w in q]
                 if real:
                     s["poor"] -= 0.1
+        # failed shots (camera photos): own category with two levels, ahead of "poor"
+        fj = failed.judge(f, fth) if cam else None
+        level = None
+        if fj:
+            level, fw = fj
+            s["failed"] = 0.95 if level == "certain" else max(min_score, 0.7)
+            why["failed"] = fw
+            if s["poor"] <= s["failed"] + 0.1:
+                s["poor"] = 0.0
         best = max(CATS, key=lambda c: s[c])
         score = round(min(1.0, max(0.0, s[best])), 3)
         wa = whatsapp_evidence(f)
@@ -230,11 +242,15 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
             wa_items.append({**public(f), "sub": sub, "score": round(junk, 3), "category": "whatsapp",
                              "reasons": sw + wa, "wa_reasons": wa, "persons": len(marks),
                              "likely": not (_WA_NAME.search(name) or "whatsapp" in f["folder"].lower())})
-        if score < min_score:
+        if score < min_score and best != "failed":
             continue
         counts[best] += 1
-        items.append({**public(f), "category": best, "score": score,
-                      "reasons": why[best] or [tr("suggest.ai_classification")], "persons": len(marks)})
+        item = {**public(f), "category": best, "score": score,
+                "reasons": why[best] or [tr("suggest.ai_classification")], "persons": len(marks)}
+        if best == "failed":
+            item["level"] = level
+            counts["failed_" + level] += 1
+        items.append(item)
     items.sort(key=lambda x: (-x["score"], x["path"]))
     order = {k: n for n, k in enumerate(WA_SUBS)}
     wa_items.sort(key=lambda x: (order[x["sub"]], -x["score"], x.get("taken_at") or "", x["path"]))

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { setView } from '../lib/mobile.js'
   import { untrack } from 'svelte'
   // Review mode: pick filters, then go through the images one by one in the big view.
   // K = keep, Del = remove, arrows = skip. Decisions are only collected in the two basket
@@ -31,6 +32,8 @@
   let unreviewed = $state(saved.unreviewed ?? true)
   let kept = $state(saved.kept ?? false)
   let noalbum = $state(saved.noalbum ?? false)
+  // inbox: only pictures new since last time (#/review?inbox=1 from the inbox page)
+  let inbox = $state(route.params.inbox ? route.params.inbox === '1' : (saved.inbox ?? false))
   let year = $state(saved.year ?? '')
   let event = $state(saved.event ?? '')
   let place = $state(saved.place ?? '')
@@ -62,6 +65,7 @@
     if (personFilter.id) q.set('person', personFilter.id)
     if (kept) q.set('kept', '1')
     if (noalbum) q.set('noalbum', '1')
+    if (inbox) q.set('inbox', '1')
     if (year) q.set('year', year)
     if (event) q.set('event', event)
     else if (place) q.set('place', place)
@@ -72,7 +76,7 @@
   $effect(() => {
     app.dataVersion
     const q = qs
-    storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed, kept, noalbum, year, event, place, scene }))
+    storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed, kept, noalbum, inbox, year, event, place, scene }))
     if (index >= 0) return                      // the list is not reloaded during review mode
     api.get('/api/review?' + q + '&limit=0').then((r) => { if (q === qs) data = r })   // numbers only
   })
@@ -245,6 +249,7 @@
   <div class="page-head">
     <div class="grow"><h1>{t('review.title')}</h1><div class="sub">{t('review.sub')}</div></div>
     <MediaFilter counts={data?.media_counts} />
+    <a class="btn" href="#/swipe" onclick={() => setView('swipe')} data-testid="review-swipe"><Icon name="phone" size={18} />{t('swipe.open')}</a>
     <a class="btn" href="#/reviewed" data-testid="review-to-reviewed"><Icon name="check" size={18} />{t('nav.reviewed')}</a>
     <button class="btn" onclick={() => (resetOpen = true)} data-testid="review-reset"><Icon name="undo" size={18} />{t('reset.button')}</button>
   </div>
@@ -272,7 +277,7 @@
       <select bind:value={cat} data-testid="review-cat">
         <option value="">{t('review.all_images')}</option>
         <option value="any">{t('review.any_suggestion')}</option>
-        {#each ['meme', 'screenshot', 'greeting', 'document', 'poor'] as c}<option value={c}>{t('sugg.cat.' + c)}</option>{/each}
+        {#each ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed'] as c}<option value={c}>{t('sugg.cat.' + c)}</option>{/each}
         <option value="whatsapp">{t('sugg.cat.whatsapp')}</option>
       </select>
     </label>
@@ -287,6 +292,7 @@
     <label class="row check"><input type="checkbox" bind:checked={unreviewed} data-testid="review-unreviewed" />{t('review.unreviewed')}</label>
     <label class="row check"><input type="checkbox" bind:checked={kept} data-testid="review-kept" />{t('review.only_kept')}</label>
     <label class="row check"><input type="checkbox" bind:checked={noalbum} data-testid="review-noalbum" />{t('review.no_album')}</label>
+    <label class="row check"><input type="checkbox" bind:checked={inbox} data-testid="review-inbox" />{t('inbox.filter')}</label>
     <label class="field">{t('review.year')}
       <select bind:value={year} data-testid="review-year">
         <option value="">{t('review.all_years')}</option>

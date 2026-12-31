@@ -6,7 +6,7 @@ Deutsch: [README.de.md](README.de.md)
 
 *Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
 
-**Version 0.13.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+**Version 0.14.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ![A broken image next to its intact copy](docs/screenshots/compare.png)
 
@@ -25,6 +25,9 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Nextcloud](#nextcloud)
 - [Videos](#videos)
 - [Organize](#organize)
+- [Inbox and automatic scan](#inbox-and-automatic-scan)
+- [Swipe view on the phone](#swipe-view-on-the-phone)
+- [WebDAV sources and export](#webdav-sources-and-export)
 - [Optional AI features](#optional-ai-features)
 - [Security](#security)
 - [Update, backup, uninstall](#update-backup-uninstall)
@@ -73,7 +76,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
 
-The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.13.0` instead of `latest` if you want to update deliberately.
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.14.0` instead of `latest` if you want to update deliberately.
 
 ## Docker Compose
 
@@ -206,6 +209,25 @@ The second part of the flow, after cleaning up: **Events**, **Albums** and **Fol
 - **Folder structure:** sort the pictures of events into folders following a **template**, e.g. `{year}/{date} {event}` below a **base folder**. The preview lists every move and every skipped file (copies in backup folders, files already in place, name conflicts); nothing is overwritten. Applying moves the files as one batch that can be undone in the log. A dry run only shows the plan.
 
 **City names** (optional): for places, download the GeoNames city list *cities15000* (~3 MB, CC BY 4.0) with the button on the Events page. It is stored in `/data/models/geonames` and can be deleted under **Settings → Models & storage**. Without it events have no place names; everything else works.
+
+## Inbox and automatic scan
+
+**Inbox** (navigation, with "X new"): every picture and video found since you last marked the inbox as seen, not reviewed yet. Review them from there, see which ones are already in your library (same content or very similar) and drag them into albums. On the first start of 0.14 everything already indexed counts as known.
+
+**Automatic scan:** a scheduled incremental scan (default 03:30, Settings → Automatic scan). It only reads new and changed files and never changes anything. New installations have it switched on; installations updated from an older version keep it off until you switch it on. When you switch it on after today's time, the first run is the next night (never right away). It runs inside the worker container – no cron job or systemd unit on the host.
+
+## Swipe view on the phone
+
+On a phone KoalaSift opens the **swipe view**: one picture full screen. Swipe **right** = keep (take over), **left** = sort out (skip), **up** = choose an album from a bottom sheet, **tap** = information; an undo button takes the last step back. Filters: Inbox, All, Photos, Videos, Without album; videos play in place. The decisions are the same as on the PC: they go into the review basket, nothing is moved right away. Previews are loaded in phone size (1280 px) and only the next three ahead, so it also works over mobile data and a VPN. Desktop browsers start with the normal view; on the phone **Normal view** switches back (remembered per browser), and review mode has a **Swipe view** button.
+
+## WebDAV sources and export
+
+**Source:** Settings → Sources → **WebDAV source** (Nextcloud, other clouds, NAS). Enter the WebDAV address (Nextcloud: `https://<cloud>/remote.php/dav/files/<user>/<folder>`), the user and an **app password**; **Test connection** first. The password is stored encrypted in the data folder and is never shown or written to a log. No FUSE and no privileged container: KoalaSift lists the folders with PROPFIND and loads the pictures of the selected folders once into a mirror in the data folder (limit: setting `webdav_cache_gb`, default 50 GB); thumbnails and previews are made locally. The source shows the amount of data before the first scan. Interrupted downloads continue with the next scan.
+New WebDAV sources start in **Keep & Curate** (nothing on the server is changed). In **Clean up** mode, sorted-out pictures are moved into the cleanup folder on the server with a WebDAV MOVE – journal and undo as for local files. Deleting for good, replacing broken pictures and writing dates into originals are not offered for WebDAV sources.
+
+**Export target:** the album export can write into a WebDAV folder instead of a local one (Albums → Export → WebDAV). Every copy is uploaded, then checked by size and SHA-256; existing files are never overwritten.
+
+Use `https://` – with `http://` the login is sent unencrypted (only in your own network or VPN).
 
 ## Optional AI features
 

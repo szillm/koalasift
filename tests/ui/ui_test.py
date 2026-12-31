@@ -235,7 +235,7 @@ def v234(page):
     page.goto(URL + "/#/suggestions")
     page.wait_for_selector('[data-testid="sugg-tabs"]')
     page.wait_for_timeout(1500)
-    check("suggestions: five category tabs + WhatsApp", page.locator('[data-testid="sugg-tabs"] button').count() == 6)
+    check("suggestions: six category tabs (incl. failed shots) + WhatsApp", page.locator('[data-testid="sugg-tabs"] button').count() == 7)
     for c in ("meme", "screenshot"):
         page.locator(f'[data-testid="sugg-tab-{c}"]').click()
         page.wait_for_timeout(1200)
@@ -698,8 +698,8 @@ def nav_soon(page):
     check("nav: sections '1 · Aufräumen', '2 · Einsortieren' (no separate video section any more)",
           [x.split("\n")[0].strip().upper() for x in secs] == ["1 · AUFRÄUMEN", "2 · EINSORTIEREN"], str(secs))
     order = page.locator('[data-testid="nav"] a').evaluate_all("els => els.map(e => e.dataset.testid.slice(4))")
-    check("nav: order of the flow", order == ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
-                                              "reviewed", "kept", "cleanup", "events", "albums", "structure", "library", "log", "settings"], str(order))
+    check("nav: order of the flow", order == ["overview", "inbox", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
+                                              "reviewed", "kept", "cleanup", "events", "albums", "structure", "library", "dates", "stats", "log", "settings"], str(order))
     ev = page.locator('[data-testid="nav-events"]')
     check("nav: sort-in entries are active, no 'Demnächst' tag", float(ev.evaluate("e => getComputedStyle(e).opacity")) > 0.9
           and "Demnächst" not in page.locator('[data-testid="nav"]').inner_text())

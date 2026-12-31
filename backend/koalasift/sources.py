@@ -39,7 +39,7 @@ ID_FILE = ".koalasift-id"
 # never a source, never an allowed area (or a parent of one of them)
 SYSTEM = ("/", "/app", "/bin", "/boot", "/data", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
           "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var")
-KINDS = ("nextcloud", "folder")
+KINDS = ("nextcloud", "folder", "webdav")
 ROLES = ("original", "backup")
 MODES = ("cleanup", "preserve")
 
@@ -136,7 +136,11 @@ def _nc_users(p: str) -> list[str]:
 
 # ---------------------------------------------------------------- list / cache
 def _row_to_lib(r) -> Library:
-    root = r["path"] if r["kind"] == "folder" else posixpath.join(r["path"], r["nc_user"] or "", "files")
+    if r["kind"] == "webdav":               # the URL is the base, the mirror below the data folder the root
+        from .webdav import mirror_root
+        root = mirror_root(r["prefix"].lstrip(":") or f"source-{r['id']}")
+    else:
+        root = r["path"] if r["kind"] == "folder" else posixpath.join(r["path"], r["nc_user"] or "", "files")
     return Library(name=r["name"], prefix=r["prefix"], nc_user=r["nc_user"] if r["kind"] == "nextcloud" else None,
                    root=root, kind=r["kind"], role=r["role"], writable=bool(r["writable"]), sid=r["id"],
                    uid=r["uid"] or "", fsid=r["fsid"] or "", base=r["path"],
@@ -281,6 +285,8 @@ def _reason(code: str) -> str:
 
 
 def _check(lib: Library) -> tuple[bool, str]:
+    if lib.kind == "webdav":                 # the mirror is there (the server is asked when scanning)
+        return (True, "") if os.path.isdir(lib.root) else (False, "sources.not_mounted")
     if not os.path.isdir(lib.root):
         return False, "sources.not_mounted"
     if lib.uid and _read_id(lib.root) != lib.uid:
@@ -367,7 +373,16 @@ def public(lib: Library) -> dict:
     return {"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind, "path": lib.base,
             "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable, "mode": lib.mode,
             "online": ok, "offline_reason": why, "files": n, "id_file": bool(lib.uid),
-            "cleanup_dirname": cleanup_name(lib), "differs": lib.mode != work_mode(con)}
+            "cleanup_dirname": cleanup_name(lib), "differs": lib.mode != work_mode(con),
+            **(_webdav_public(con, lib) if lib.kind == "webdav" else {})}
+
+
+def _webdav_public(con, lib: Library) -> dict:
+    """URL, user, whether a password is stored and the last listing - never the password."""
+    from . import webdav
+    r = con.execute("SELECT user, blob FROM st.credentials WHERE key=?", (f"source:{lib.sid}",)).fetchone()
+    return {"url": lib.base, "user": r["user"] if r else "", "has_password": bool(r and r["blob"]),
+            "webdav": webdav.info(lib)}
 
 
 # ---------------------------------------------------------------- work mode (header switch)
@@ -442,10 +457,55 @@ def _validate(name: str, kind: str, path: str, nc_user: str | None, role: str, s
     return rp, root
 
 
+def create_webdav(data: dict) -> dict:
+    """WebDAV source: URL, user, app password (encrypted), connection test first. Default mode
+    "Bewahren & Sortieren"; "Aufräumen" only when chosen (then cleanup = MOVE on the server)."""
+    from . import webdav
+    name = (data.get("name") or "").strip()
+    if not name:
+        raise SourceError(tr("sources.name_required"))
+    if any(o.name.lower() == name.lower() for o in libraries()):
+        raise SourceError(tr("sources.name_taken", name=name))
+    role = data.get("role", "original")
+    if role not in ROLES:
+        raise SourceError(tr("sources.unknown_role"))
+    mode = data.get("mode") or "preserve"
+    if mode not in MODES:
+        raise SourceError(tr("sources.unknown_mode"))
+    try:
+        url = webdav.check_url(data.get("url") or data.get("path") or "")
+        webdav.Client(url, data.get("user") or "", data.get("password") or "").test()
+    except webdav.DavError as e:
+        raise SourceError(str(e)) from None
+    con = get_con()
+    taken = {lib.prefix for lib in libraries()}
+    base = ":" + _slug(name)
+    prefix, i = base, 2
+    while prefix in taken:
+        prefix, i = f"{base}-{i}", i + 1
+    with tx(con):
+        cur = con.execute("INSERT INTO st.sources(prefix,name,kind,path,nc_user,role,writable,uid,fsid,created_at,mode,mode_own) "
+                          "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (prefix, name, "webdav", url, None, role, int(bool(data.get("writable", True))), "", "",
+                           time.time(), mode, int(mode != work_mode(con))))
+        sid = cur.lastrowid
+    webdav.save_cred(webdav.source_key(sid), data.get("user") or "", data.get("password") or "")
+    invalidate()
+    lib = by_id(sid)
+    try:
+        webdav.mirror_tree(lib)              # folder tree + amount of data, nothing downloaded yet
+    except webdav.DavError:
+        os.makedirs(lib.root, exist_ok=True)
+    _apply_role(prefix, role)
+    return public(lib)
+
+
 def create(data: dict) -> dict:
     if settings.read_only:
         raise SourceError("read-only process")
     kind = data.get("kind", "folder")
+    if kind == "webdav":
+        return create_webdav(data)
     role = data.get("role", "original")
     nc_user = data.get("nc_user") or None
     writable = bool(data.get("writable", True))
@@ -493,6 +553,11 @@ def update(sid: int, data: dict) -> dict:
     if mode not in MODES:
         raise SourceError(tr("sources.unknown_mode"))
     path = data.get("path", lib.base)
+    if lib.kind == "webdav":                 # new login data; the URL stays (a new source for another one)
+        path = lib.base
+        if data.get("user") is not None or data.get("password"):
+            from . import webdav
+            webdav.save_cred(webdav.source_key(sid), data.get("user") or "", data.get("password") or None)
     if path != lib.base:
         rp, root = _validate(name, lib.kind, path, lib.nc_user, role, sid)
     else:
@@ -537,6 +602,11 @@ def remove(sid: int) -> dict:
         con.execute(f"DELETE FROM st.access_issues WHERE {w}", args)
         con.execute(f"DELETE FROM st.review_bin WHERE {wb}", args)
         con.execute("DELETE FROM st.sources WHERE id=?", (sid,))
+        if lib.kind == "webdav":
+            con.execute("DELETE FROM st.credentials WHERE key=?", (f"source:{sid}",))
+    if lib.kind == "webdav":                 # KoalaSift's own mirror; nothing on the server is touched
+        from . import webdav
+        webdav.drop_mirror(lib)
     invalidate()
     return {"removed": lib.name, "files": len(ids)}
 

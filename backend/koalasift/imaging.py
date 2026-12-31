@@ -156,6 +156,20 @@ def sharpness(gray: np.ndarray) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
+def quality_stats(gray: np.ndarray) -> dict:
+    """Brightness numbers for failed shots (failed.py), from a gray image of any size: mean
+    brightness, share of almost black / almost white pixels, contrast (standard deviation) and
+    "edge": how much darker one border band (20 %) is than the middle - a finger in front of
+    the lens or a pocket shot covers one side."""
+    g = cv2.resize(gray, (64, 64), interpolation=cv2.INTER_AREA).astype(np.float32)
+    center = float(g[16:48, 16:48].mean())
+    bands = (g[:13, :], g[-13:, :], g[:, :13], g[:, -13:])
+    edge = max(0.0, max(center - float(b.mean()) for b in bands)) / 255.0
+    return {"q_luma": round(float(g.mean()), 2), "q_dark": round(float((g < 25).mean()), 4),
+            "q_bright": round(float((g > 245).mean()), 4), "q_contrast": round(float(g.std()), 2),
+            "q_edge": round(edge, 4)}
+
+
 _STD_LUMA_Q50 = np.array([
     16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
     14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
@@ -325,6 +339,7 @@ def analyze(path: str, thumbs_dir: str, gray_min_fraction: float = 0.04) -> dict
     res["phash"] = phash(g)
     res["dhash"] = dhash(g)
     res["sharpness"] = round(sharpness(g), 2)
+    res.update(quality_stats(g))
 
     # thumbnail from the (possibly draft-decoded) full image
     try:

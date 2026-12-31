@@ -187,6 +187,11 @@ DEFAULT_PREFS: dict = {
     "ai_workers": 2,       # parallel processes for the image classification
     "ai_rate": 0.0,        # images per second of the last classification (for estimates)
     "suggest_min_score": 0.6,   # suggestions below this score are not shown
+    # failed shots (suggestion category, see failed.py): thresholds
+    "fail_blur_certain": 6.0, "fail_blur_suspect": 12.0,
+    "fail_dark_certain": 0.92, "fail_dark_suspect": 0.75,
+    "fail_bright_certain": 0.8, "fail_bright_suspect": 0.5,
+    "fail_flat": 7.0, "fail_edge": 0.3,
     "wizard_done": False,       # setup assistant finished or skipped
     "language": "",             # UI language: "" = automatic (KS_DEFAULT_LANGUAGE, browser), "en", "de"
     "events_gap_hours": 4.0,    # a new event starts after this many hours without a picture
@@ -199,4 +204,19 @@ DEFAULT_PREFS: dict = {
     "album_export_path": "",    # album export: target folder (below KS_ALLOWED_ROOTS, never inside a source), see album_export.py
     "album_export_sub": "",     # ... subfolders per album: "" | "year" | "event"
     "album_export_prefix": False,   # ... file names with the album order as prefix (001_, 002_, ...)
+    "auto_scan": False,         # scheduled incremental scan (inbox.py): new installations switch it on in the setup
+    "auto_scan_time": "03:30",  # ... time of day (container time zone TZ)
+    "auto_scan_last": "",       # ... day of the last scheduled run (YYYY-MM-DD)
+    "inbox_since": 0.0,         # inbox baseline: files found after this time are "new" (set on the first start)
+    "update_check": "",         # notice about new versions: "" = not asked yet, "on", "off" (updates.py)
+    "update_last": 0.0,         # ... time of the last check (at most once a day)
+    "update_latest": "",        # ... latest release found
+    "update_notes": "",         # ... its release page
+    "update_error": "",
+    "backup_kind": "",          # warning without a recent backup (backup.py): "" = off, "api" (status endpoint of a backup service), "path"
+    "backup_url": "",
+    "backup_path": "",
+    "backup_days": 2.0,
+    "webdav_cache_gb": 50.0,
+    "album_export_webdav": "",  # album export into a WebDAV folder (URL; login in st.credentials)    # mirror of WebDAV sources (webdav.py): at most this much
 }

@@ -13,6 +13,7 @@
   import Icon from '../components/Icon.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
   import NamingEditor from '../components/NamingEditor.svelte'
+  import ExportOptions from '../components/ExportOptions.svelte'
   import { media, withMedia } from '../lib/media.svelte.js'
   import { untrack } from 'svelte'
   import Term from '../components/Term.svelte'
@@ -23,7 +24,7 @@
   import Lightbox from '../components/Lightbox.svelte'
 
   let st = $state(null)
-  let form = $state({ path: '', name: '', template: '', naming: null })
+  let form = $state({ path: '', name: '', template: '', naming: null, export_opts: null })
   let custom = $state(false)
   let err = $state('')
   let saving = $state(false)
@@ -39,7 +40,7 @@
 
   async function load() {
     st = await api.get('/api/library')
-    if (st.library) form = { path: st.library.path, name: st.library.name, template: st.library.template, naming: { ...st.library.naming } }
+    if (st.library) form = { path: st.library.path, name: st.library.name, template: st.library.template, naming: { ...st.library.naming }, export_opts: { ...st.library.export_opts } }
     else if (!form.template) form.template = st.templates[0]
     custom = !!form.template && !st.templates.includes(form.template)
     sel = await api.get('/api/library/selection?limit=1')
@@ -139,6 +140,8 @@
         <div class="small muted">{t('library.tokens')}</div>
         <details class="lnaming" data-testid="library-naming"><summary>{t('naming.title')}</summary>
           <NamingEditor bind:value={form.naming} previewUrl="/api/library/naming/preview" testid="library-naming-editor" /></details>
+        <details class="lnaming" data-testid="library-exportopts"><summary>{t('exportopts.title')}</summary>
+          <ExportOptions bind:value={form.export_opts} testid="library-exportopts-editor" /></details>
         {#if err}<div class="small err" data-testid="library-error">{err}</div>{/if}
         <div class="row"><button class="btn primary" disabled={saving || !form.path} title={!form.path ? t('library.why_path') : ''} onclick={save} data-testid="library-save">{t('common.save')}</button></div>
       </div>
@@ -187,7 +190,12 @@
           <div><b data-testid="plan-updates">{num(preview.counts.updates)}</b><span>{t('library.p_updates')}</span></div>
           <div><b data-testid="plan-deleted">{num(preview.counts.deleted)}</b><span>{t('library.p_deleted')}</span></div>
           <div><b>{num(preview.counts.modified)}</b><span>{t('library.p_modified')}</span></div>
+          {#if preview.counts.converted || preview.counts.opts_skipped}
+            <div><b data-testid="plan-converted">{num(preview.counts.converted)}</b><span>{t('exportopts.k_converted')}</span></div>
+            <div><b>{num(preview.counts.opts_skipped)}</b><span>{t('exportopts.k_skipped')}</span></div>
+          {/if}
         </div>
+        {#if preview.export_opts && preview.export_opts.preset !== 'original'}<p class="small" data-testid="plan-options">{t('exportopts.active', { p: t('exportopts.preset_' + preview.export_opts.preset) })}</p>{/if}
         {#if !preview.enough_space}<Why text={t('library.no_space_hint')} testid="plan-space" />{/if}
         <h3>{t('library.p_structure')}</h3>
         <div class="tree" data-testid="plan-structure">

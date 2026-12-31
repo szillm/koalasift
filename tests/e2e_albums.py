@@ -205,7 +205,7 @@ def run():
     check("export: outside the allowed areas refused", "freigegebenen" in r["detail"], r["detail"])
     r = req("PUT", "/api/album-export", {"path": f"/media/{DX}", "sub": "bogus"}, expect=400)
     cfg = req("PUT", "/api/album-export", {"path": f"/media/{DX}", "sub": "", "prefix": True})
-    check("export: target saved", cfg == {"path": f"/media/{DX}", "sub": "", "prefix": True}, str(cfg))
+    check("export: target saved", {k: cfg.get(k) for k in ("path", "sub", "prefix", "target")} == {"path": f"/media/{DX}", "sub": "", "prefix": True, "target": "folder"}, str(cfg))
     p = req("POST", "/api/album-export/preview", {"albums": [u["id"]]})
     names = [x for x in p["sample"]]
     check("export preview: count, size, free space", p["counts"]["new"] == 4 and p["bytes"] > 0 and p["free"] and p["enough_space"], str(p["counts"]))

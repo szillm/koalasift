@@ -18,7 +18,7 @@ import ui_test as U
 
 check = U.check
 PAGES = ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
-         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "library"]
+         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "library", "inbox", "stats", "dates", "swipe"]
 # words that only occur in German interface text (checked as whole words, case-sensitive)
 GERMAN = ["Übersicht", "Ordner", "Bilder", "Einstellungen", "Dubletten", "Sammelkorb", "Behalten",
           "Gesichtet", "Durchklicken", "Aufräumen", "Probelauf", "Quelle", "Quellen", "Rückgängig",
@@ -117,7 +117,8 @@ def main():
                      "main", "actions", "worker", "paths", "integrity", "imaging", "access", "cleanup_view",
                      "review_state", "suggest", "auth", "faces", "classify", "catalog", "bins", "occ", "sources", "videos", "video",
                      "events", "albums", "structure", "organize", "geo",
-                     "library", "workmode", "export", "media", "naming", "sidebar", "organize"}
+                     "library", "workmode", "export", "media", "naming", "sidebar", "organize",
+                     "inbox", "stats", "updates", "autoscan", "backup", "dates", "sugg", "exportopts", "swipe", "webdav"}
         key_rx = re.compile(r"\b(" + "|".join(sorted(prefixes)) + r")\.[a-z][a-z0-9_]*(\.[a-z0-9_]+)*\b")
         tokens = data_tokens(page)
         german_rx = re.compile(r"(?<![\wÄÖÜäöüß])(" + "|".join(map(re.escape, GERMAN)) + r")(?![\wÄÖÜäöüß])")

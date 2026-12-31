@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { backupNote } from '../lib/backup.js'
   import { sessionSet } from '../lib/storage.js'
   import { srcLabel } from '../lib/sources.svelte.js'
   import { SvelteSet } from 'svelte/reactivity'
@@ -99,12 +100,14 @@
       if (sessionStorage.getItem(NOASK) !== '1' && !(await askUnsure(detail.file, c))) return
       confirm = true
     }
+    const bnote = await backupNote()             // no recent backup: ask once more (never blocks)
+    if (bnote && !(await confirmDialog(t('broken.replace'), t('backup.confirm_anyway') + bnote))) return
     await perform((api) => api.post('/api/actions/replace', { broken_id: detail.file.id, candidate_id: chosen, confirm_unsure: confirm }))
   }
   async function replaceAll() {
     // with a media type chosen only pictures / videos of that type are replaced
     const n = media.value === 'all' ? data.counts.with : (await api.get(withMedia(withPerson('/api/broken?kind=with')))).items.length
-    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() }) + scopeNote(), { okLabel: t('broken.bulk') })
+    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() }) + scopeNote() + (await backupNote()), { okLabel: t('broken.bulk') })
     if (!ok) return
     let r
     try { r = await api.post(withMedia(withPerson('/api/actions/replace_bulk')), {}) } catch (e) { toast(e.message, { kind: 'error' }); return }

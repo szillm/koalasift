@@ -235,6 +235,18 @@ Der `.MOV`/`.MP4`-Teil eines Live Photos (gleicher Name wie ein Bild im selben O
 
 **Ortsnamen:** Der Knopf **Ortsnamen laden** auf der Seite Ereignisse lädt GeoNames *cities15000* (ca. 3 MB Zip, CC BY 4.0, © GeoNames) und speichert eine kompakte Kopie in `data/models/geonames` (ca. 1 MB); löschen unter **Einstellungen → Modelle & Speicher**. Ein Ereignis bekommt die nächste Stadt im Umkreis von 50 km um die Mitte seiner GPS-Positionen. `KS_GEONAMES_URL` setzt eine andere Download-Adresse (z. B. einen lokalen Spiegel).
 
+## Eingang und automatischer Scan
+
+Der **Eingang** zeigt alle Bilder und Videos, die seit dem letzten „Gesehen“ neu gefunden und noch nicht gesichtet wurden – mit Dubletten-Abgleich gegen den Bestand und Alben-Leiste. Der **automatische Scan** (Einstellungen, Standard 03:30) liest nur neue und geänderte Dateien und verändert nichts. Neue Installationen haben ihn eingeschaltet, aktualisierte Installationen nicht. Er läuft im Worker-Container, auf dem Host wird nichts eingerichtet.
+
+## Wisch-Ansicht auf dem Handy
+
+Auf dem Handy öffnet sich automatisch die Wisch-Ansicht: rechts = behalten/übernehmen, links = aussortieren/überspringen, oben = Album wählen, Tippen = Info, Rückgängig-Knopf. Die Entscheidungen landen wie am PC im Sammelkorb. Vorschaubilder in Handygröße, die nächsten drei werden vorgeladen – das reicht auch im Mobilfunk über VPN. „Normale Ansicht“ schaltet zurück (pro Browser gemerkt).
+
+## WebDAV als Quelle und Exportziel
+
+Einstellungen → Quellen → **WebDAV-Quelle**: Adresse (Nextcloud: `https://<cloud>/remote.php/dav/files/<benutzer>/<ordner>`), Benutzer und **App-Passwort**, vorher „Verbindung testen“. Das Passwort wird verschlüsselt gespeichert und nie angezeigt oder protokolliert. Ohne FUSE und ohne privilegierten Container: Die Bilder der ausgewählten Ordner werden einmal in einen Zwischenspeicher im Datenordner geladen (Grenze `webdav_cache_gb`, Standard 50 GB); vor dem ersten Scan wird die Datenmenge angezeigt, abgebrochene Downloads werden fortgesetzt. Neue WebDAV-Quellen starten im Modus „Bewahren & Sortieren“; im Modus „Aufräumen“ wird per WebDAV-MOVE in den Aufräum-Ordner auf dem Server verschoben (mit Protokoll und Rückgängig). Der Album-Export kann auch in einen WebDAV-Ordner schreiben; jede Kopie wird nach dem Hochladen geprüft. Bitte `https://` verwenden.
+
 ## Der Aufräum-Ordner
 
 - Aussortieren löscht nie. Das Bild wird nach `_KoalaSift-Cleanup/<Datum>/<ursprünglicher Pfad>` oben in seiner Quelle verschoben (Nextcloud: `<benutzer>/files/_KoalaSift-Cleanup`). Der Name ist in jeder Sprache gleich.
