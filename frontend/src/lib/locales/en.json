@@ -1138,5 +1138,15 @@
   "export.p_sample": "Examples:",
   "log.kind.album_export": "Albums exported",
   "review.scene": "Scene",
-  "review.all_scenes": "All scenes"
+  "review.all_scenes": "All scenes",
+  "media.label": "Media type",
+  "media.all": "All",
+  "media.image": "Photos",
+  "media.video": "Videos",
+  "media.key_all": "Key: Shift+A",
+  "media.key_image": "Key: F",
+  "media.key_video": "Key: V",
+  "media.scope_image": "Applies to photos only (the filter “Photos” is chosen). Videos stay unchanged.",
+  "media.scope_video": "Applies to videos only (the filter “Videos” is chosen). Photos stay unchanged.",
+  "albums.drag_off_media": "Dragging only works when “All” is chosen at the top."
 }

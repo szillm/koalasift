@@ -10,6 +10,8 @@
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
   import { app, cleanupDir, confirmDialog, perform, toast } from '../lib/state.svelte.js'
+  import { media } from '../lib/media.svelte.js'
+  import { scopeNote } from '../lib/media-scope.js'
   import { num } from '../lib/format.js'
   import Icon from './Icon.svelte'
   import Why from './Why.svelte'
@@ -42,16 +44,17 @@
     if (!ids.length) return
     const prot = bins.remove.filter((f) => sel.remove.has(f.id) && f.protected).length
     const ok = await confirmDialog(t('bins.apply_title'), t('bins.apply_confirm', { n: num(ids.length), c: cleanupDir() }) +
-      (prot ? '\n\n' + t('bins.apply_protected', { n: prot }) : ''), { okLabel: t('bins.apply'), danger: true })
+      (prot ? '\n\n' + t('bins.apply_protected', { n: prot }) : '') + scopeNote(), { okLabel: t('bins.apply'), danger: true })
     if (!ok) return
     await perform((api) => api.post('/api/bins/apply', { ids }), { onDone: () => sel.remove.clear() })
     onchange()
   }
   async function finish() {
-    const ids = [...sel.keep]
+    // with a media type chosen, "all" means all of that type (the list shows only those)
+    const ids = sel.keep.size ? [...sel.keep] : media.value !== 'all' ? bins.keep.map((f) => f.id) : []
     const n = ids.length || bins.keep.length
     if (!n) return
-    const ok = await confirmDialog(t('bins.finish_title'), t('bins.finish_confirm', { n: num(n) }), { okLabel: t('bins.finish') })
+    const ok = await confirmDialog(t('bins.finish_title'), t('bins.finish_confirm', { n: num(n) }) + scopeNote(), { okLabel: t('bins.finish') })
     if (!ok) return
     const r = await api.post('/api/bins/finish', ids.length ? { ids } : {})
     toast(t('bins.finished', { n: r.count }), { kind: 'success' })

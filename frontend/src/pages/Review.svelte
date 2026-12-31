@@ -13,6 +13,8 @@
   import { go, route } from '../lib/router.svelte.js'
   import { personFilter, setPerson } from '../lib/person.svelte.js'
   import Icon from '../components/Icon.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media } from '../lib/media.svelte.js'
   import Lightbox from '../components/Lightbox.svelte'
   import BinStrip from '../components/BinStrip.svelte'
   import Filmstrip from '../components/Filmstrip.svelte'
@@ -62,6 +64,7 @@
     if (event) q.set('event', event)
     else if (place) q.set('place', place)
     if (scene && !event) q.set('scene', scene)
+    if (media.value !== 'all') q.set('media', media.value)
     return q.toString()
   })
   $effect(() => {
@@ -234,6 +237,7 @@
 <div class="page">
   <div class="page-head">
     <div class="grow"><h1>{t('review.title')}</h1><div class="sub">{t('review.sub')}</div></div>
+    <MediaFilter counts={data?.media_counts} />
     <a class="btn" href="#/reviewed" data-testid="review-to-reviewed"><Icon name="check" size={18} />{t('nav.reviewed')}</a>
     <button class="btn" onclick={() => (resetOpen = true)} data-testid="review-reset"><Icon name="undo" size={18} />{t('reset.button')}</button>
   </div>

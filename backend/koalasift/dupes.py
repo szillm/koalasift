@@ -184,6 +184,12 @@ def list_groups(threshold: int, mode: str, folder: str | None, min_size: int, of
     from .sources import SRC, in_filter
     if SRC.get() is not None:     # source filter: groups with at least one picture there (the rest may lie elsewhere)
         groups = [g for g in groups if any(in_filter(cat.files[i]["path"]) for i in g["ids"])]
+    from .sources import MEDIA
+    gmedia = lambda g: "video" if any((cat.files[i].get("media") or "image") == "video" for i in g["ids"]) else "image"  # noqa: E731
+    nv = sum(1 for g in groups if gmedia(g) == "video")
+    mcounts = {"all": len(groups), "image": len(groups) - nv, "video": nv}
+    if MEDIA.get() is not None:   # media type filter of the page: groups of photos or of videos
+        groups = [g for g in groups if gmedia(g) == MEDIA.get()]
     total = len(groups)
     page = groups[offset: offset + limit]
     out = []
@@ -195,6 +201,7 @@ def list_groups(threshold: int, mode: str, folder: str | None, min_size: int, of
         "files": sum(len(g["ids"]) for g in groups),
         "savings": sum(g["savings"] for g in groups),
         "groups": out,
+        "media_counts": mcounts,
     }
 
 
@@ -206,7 +213,11 @@ def rule_preview(threshold: int, mode: str, keep_folder: str, remove_folder: str
     kept = kept_ids()
     from .paths import is_preserved, library_of
     plan_groups, remove, skipped, preserved = [], [], 0, []
+    from .sources import MEDIA
+    want = MEDIA.get()
     for g in compute_groups(threshold, mode):
+        if want is not None and ("video" if any((cat.files[i].get("media") or "image") == "video" for i in g["ids"]) else "image") != want:
+            continue              # media type filter of the page (?media=): only groups of that type
         rm = [i for i in g["ids"] if _in(cat.files[i]["folder"], remove_folder)]
         skipped += sum(1 for i in rm if i in kept)
         rm = [i for i in rm if i not in kept]       # Keep wins over the rule

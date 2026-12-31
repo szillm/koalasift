@@ -16,6 +16,8 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import FolderBrowser from '../components/FolderBrowser.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { countMedia, media, mediaOk } from '../lib/media.svelte.js'
   import { storeSet } from '../lib/storage.js'
 
   const id = $derived(route.params.id ? Number(route.params.id) : null)
@@ -45,7 +47,7 @@
   }
   const shown = $derived.by(() => {
     if (!album?.items) return []
-    let list = [...album.items]
+    let list = album.items.filter(mediaOk)
     const byDate = (a, b) => (a.taken_at || '').localeCompare(b.taken_at || '') || a.order - b.order
     if (sort === 'date_asc') list.sort(byDate)
     else if (sort === 'date_desc') list.sort((a, b) => byDate(b, a))
@@ -57,7 +59,8 @@
     }
     return list
   })
-  const manual = $derived(sort === 'manual' && !group)
+  // drag and drop only on the whole album (with a media type chosen, hidden pictures keep their place)
+  const manual = $derived(sort === 'manual' && !group && media.value === 'all')
   let dragFrom = $state(-1)
   async function saveOrder(list) {
     album.items = list
@@ -178,6 +181,7 @@
           {/if}
           <div class="sub" data-testid="album-n">{t('albums.n', { n: num(album.total) })}</div>
         </div>
+        <MediaFilter counts={countMedia(album.items)} />
         <button class="btn danger" onclick={remove} data-testid="album-delete"><Icon name="close" size={18} />{t('albums.delete')}</button>
       </div>
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
@@ -209,7 +213,7 @@
               {#each ['day', 'year', 'event', 'place', 'person'] as o}<option value={o}>{t('albums.group_' + o)}</option>{/each}
             </select>
           </label>
-          <span class="small muted grow">{manual ? t('albums.drag_hint') : t('albums.drag_off')}</span>
+          <span class="small muted grow">{manual ? t('albums.drag_hint') : media.value !== 'all' && sort === 'manual' && !group ? t('albums.drag_off_media') : t('albums.drag_off')}</span>
         </div>
         {#if manual}
           <div class="mgrid" data-testid="album-manual">

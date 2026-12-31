@@ -13,6 +13,8 @@
   import { go, route } from '../lib/router.svelte.js'
   import { personFilter, withPerson } from '../lib/person.svelte.js'
   import Icon from '../components/Icon.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media, withMedia } from '../lib/media.svelte.js'
   import JobBox from '../components/JobBox.svelte'
   import ActionBar from '../components/ActionBar.svelte'
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
@@ -53,16 +55,19 @@
   $effect(() => {
     app.dataVersion
     personFilter.id
+    const mv = media.value
     const c = cat, sb = cat === 'whatsapp' ? sub : ''
     storeSet('ks-sugg-cat', c)
     // read `data` untracked: this effect sets it, tracking it made every answer trigger the next request
     untrack(() => { if (data && data._cat !== c) data = null })   // same tab, other sub group: keep the old list until the new one is there
-    api.get(withPerson(`/api/suggest?cat=${c}&sub=${sb}`)).then((r) => {
-      if (c !== cat || sb !== (cat === 'whatsapp' ? sub : '')) return
+    api.get(withMedia(withPerson(`/api/suggest?cat=${c}&sub=${sb}`))).then((r) => {
+      if (c !== cat || sb !== (cat === 'whatsapp' ? sub : '') || mv !== media.value) return
       const next = { ...r, _cat: c }
       untrack(() => { if (!sameJSON(data, next)) data = next })   // unchanged answer: keep the objects (no re-render)
     })
   })
+  let lastMedia = media.value
+  $effect(() => { if (media.value !== lastMedia) { lastMedia = media.value; untrack(() => { selected.clear(); open = -1 }) } })
   function setCat(c) { cat = c; sub = ''; selected.clear(); open = -1 }
   function setSub(x) { sub = x; selected.clear(); open = -1 }
 
@@ -105,6 +110,7 @@
 <div class="page">
   <div class="page-head">
     <div class="grow"><h1>{t('sugg.title')}</h1><div class="sub">{t('sugg.sub')}</div></div>
+    <MediaFilter counts={data?.media_counts} />
   </div>
 
   <div class="layout">

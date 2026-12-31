@@ -117,7 +117,7 @@ def main():
                      "main", "actions", "worker", "paths", "integrity", "imaging", "access", "cleanup_view",
                      "review_state", "suggest", "auth", "faces", "classify", "catalog", "bins", "occ", "sources", "videos", "video",
                      "events", "albums", "structure", "organize", "geo",
-                     "library", "workmode", "export"}
+                     "library", "workmode", "export", "media"}
         key_rx = re.compile(r"\b(" + "|".join(sorted(prefixes)) + r")\.[a-z][a-z0-9_]*(\.[a-z0-9_]+)*\b")
         tokens = data_tokens(page)
         german_rx = re.compile(r"(?<![\wÄÖÜäöüß])(" + "|".join(map(re.escape, GERMAN)) + r")(?![\wÄÖÜäöüß])")
@@ -146,6 +146,10 @@ def main():
             check(f"EN {name}: no German text", not german and not umlauts, str((german[:8], umlauts[:5])))
             if name in ("overview", "folders", "settings"):
                 U.shot(page, f"30-en-{name}")
+            if name in ("dupes", "review", "basket", "broken", "suggestions", "cleanup", "library"):
+                mf = page.locator('[data-testid="media-filter"]')
+                check(f"EN {name}: media filter 'All / Photos / Videos' in the header", mf.count() == 1
+                      and all(w in mf.inner_text() for w in ("All", "Photos", "Videos")), mf.inner_text() if mf.count() else "missing")
 
         if tmp_album:
             page.evaluate("async (i) => fetch('/api/albums/' + i, {method: 'DELETE', headers: {'X-KoalaSift': '1'}})", tmp_album)

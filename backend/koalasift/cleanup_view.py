@@ -20,7 +20,7 @@ import posixpath
 import threading
 
 from . import actions, imaging
-from .config import settings
+from .config import VIDEO_EXTS, settings
 from .db import get_con, tx
 from .i18n import render, tr
 from .paths import PathError, abs_path, cleanup_root, is_in_cleanup, norm_rel
@@ -133,6 +133,7 @@ def listing(folder: str = "", source: str = "", since: str = "", until: str = ""
                           "action_id": None, "batch_id": None, "copy_from": None, "copy_id": None,
                           "copy_sha": None, "copy_thumb": None,
                           "companion": None, "width": None, "height": None}
+                it["media"] = "video" if os.path.splitext(name)[1].lower() in VIDEO_EXTS else "image"
                 d = dt.date.fromtimestamp(it["ts"])
                 if folder and not (it["orig"] or "").startswith(folder + "/") and (it["orig"] or "") != folder:
                     continue

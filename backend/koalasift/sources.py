@@ -213,6 +213,25 @@ def library_of(rel: str) -> Library | None:
 # ---------------------------------------------------------------- filter "Quelle" in the views
 # set per request from the query parameter ?src=<prefix> (see main.py)
 SRC: contextvars.ContextVar[str | None] = contextvars.ContextVar("ks_src", default=None)
+# media type filter of the list pages ("Alle / Fotos / Videos"): ?media=image|video. Live photo
+# pairs (picture + .MOV) are one picture entry with a companion: they count as photos.
+MEDIA: contextvars.ContextVar[str | None] = contextvars.ContextVar("ks_media", default=None)
+
+
+def media_of(f: dict) -> str:
+    return "video" if (f.get("media") or "image") == "video" else "image"
+
+
+def media_ok(f: dict) -> bool:
+    m = MEDIA.get()
+    return m is None or media_of(f) == m
+
+
+def media_counts(items) -> dict:
+    v = sum(1 for f in items if media_of(f) == "video")
+    return {"all": len(items), "image": len(items) - v, "video": v}
+
+
 def in_filter(path: str) -> bool:
     """True when no source filter is set or the path belongs to the chosen source."""
     src = SRC.get()

@@ -1138,5 +1138,15 @@
   "export.p_sample": "Beispiele:",
   "log.kind.album_export": "Alben exportiert",
   "review.scene": "Szene",
-  "review.all_scenes": "Alle Szenen"
+  "review.all_scenes": "Alle Szenen",
+  "media.label": "Medientyp",
+  "media.all": "Alle",
+  "media.image": "Fotos",
+  "media.video": "Videos",
+  "media.key_all": "Taste: Umschalt+A",
+  "media.key_image": "Taste: F",
+  "media.key_video": "Taste: V",
+  "media.scope_image": "Gilt nur für Fotos (Filter „Fotos“ ist gewählt). Videos bleiben unverändert.",
+  "media.scope_video": "Gilt nur für Videos (Filter „Videos“ ist gewählt). Fotos bleiben unverändert.",
+  "albums.drag_off_media": "Ziehen ist nur möglich, wenn oben „Alle“ gewählt ist."
 }

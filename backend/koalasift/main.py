@@ -65,18 +65,24 @@ def _set_session(request: Request, response: Response, data: dict) -> None:
 
 
 def filtered(*keys: str):
-    """Endpoint decorator: with ?src=<prefix> only entries of that source are returned
-    (keys = the lists in the result; 'total' follows the first one)."""
+    """Endpoint decorator: with ?src=<prefix> only entries of that source are returned, with
+    ?media=image|video only photos or videos (keys = the lists in the result; 'total' follows
+    the first one). media_counts: number per type before the media filter (all lists together)."""
     def deco(fn):
         @functools.wraps(fn)
         def wrapper(*a, **kw):
             res = fn(*a, **kw)
-            if sources.SRC.get() is None or not isinstance(res, dict):
+            if not isinstance(res, dict):
                 return res
-            for k in keys:
-                if isinstance(res.get(k), list):
+            lists = [k for k in keys if isinstance(res.get(k), list)]
+            if sources.SRC.get() is not None:
+                for k in lists:
                     res[k] = [x for x in res[k] if sources.in_filter(x.get("path", ""))]
-            if "total" in res and isinstance(res.get(keys[0]), list):
+            res["media_counts"] = sources.media_counts([x for k in lists for x in res[k]])
+            if sources.MEDIA.get() is not None:
+                for k in lists:
+                    res[k] = [x for x in res[k] if sources.media_ok(x)]
+            if (sources.SRC.get() is not None or sources.MEDIA.get() is not None) and "total" in res and keys[0] in lists:
                 res["total"] = len(res[keys[0]])
             return res
         return wrapper
@@ -101,6 +107,8 @@ async def auth_mw(request: Request, call_next):
     path = request.url.path
     src = request.query_params.get("src")
     sources.SRC.set(src if src is not None and src != "*" else None)
+    media = request.query_params.get("media")
+    sources.MEDIA.set(media if media in ("image", "video") else None)
     i18n.LANG.set(i18n.pick(request.headers.get("accept-language"),
                             None if path.startswith(_NO_PREFS_PATHS) else _saved_language()))
     if path.startswith("/api/"):
@@ -837,6 +845,8 @@ def act_replace_bulk(body: dict = Body(...)):
     for it in allb:
         if only and it["id"] not in only:
             continue
+        if not sources.media_ok(it):            # media type filter of the page (?media=)
+            continue
         if it["accepted"] or it["severity"] != "certain" or not it["best"]:
             continue
         (skipped if it["best"]["rejected"] else todo).append(it)
@@ -1045,8 +1055,10 @@ def library_selection(decision: str = "", reason: str = "", offset: int = 0, lim
     sel = _lib_call(library.selection)
     items = [i for i in sel["items"] if (not decision or i["decision"] == decision)
              and (not reason or i["reason"] == reason or (reason == "confirm" and i["confirm"]))]
+    mcounts = sources.media_counts(items)
+    items = [i for i in items if sources.media_ok(i)]
     return {"counts": sel["counts"], "reasons": sel["reasons"], "archives": sel["archives"], "total": len(items),
-            "items": items[offset:offset + max(1, min(limit, 1000))]}
+            "items": items[offset:offset + max(1, min(limit, 1000))], "media_counts": mcounts}
 
 
 @app.post("/api/library/plan")
@@ -1651,6 +1663,8 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
     binned = bins.paths(con)
     items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
     items = _review_more_filters(con, items, kept, noalbum, year, event, place, scene)
+    mcounts = sources.media_counts(items)
+    items = [f for f in items if sources.media_ok(f)]
     total_all = len(items)
     seen = lambda f: f["path"] in flags or f["path"] in binned  # noqa: E731
     if unreviewed:
@@ -1687,7 +1701,7 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             d.update(series[k])
         out.append(d)
     return {"items": out, "total": len(items), "offset": offset, "total_unfiltered": total_all,
-            "reviewed": sum(1 for f in items if seen(f))}
+            "reviewed": sum(1 for f in items if seen(f)), "media_counts": mcounts}
 
 
 def _review_more_filters(con, items: list, kept: bool, noalbum: bool, year: str, event: int | None, place: str,

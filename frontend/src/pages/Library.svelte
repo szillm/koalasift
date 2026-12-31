@@ -11,6 +11,9 @@
   import { app, bump, confirmDialog, toast } from '../lib/state.svelte.js'
   import { bytes, num, tsToDateTime } from '../lib/format.js'
   import Icon from '../components/Icon.svelte'
+  import MediaFilter from '../components/MediaFilter.svelte'
+  import { media, withMedia } from '../lib/media.svelte.js'
+  import { untrack } from 'svelte'
   import Term from '../components/Term.svelte'
   import Why from '../components/Why.svelte'
   import Modal from '../components/Modal.svelte'
@@ -42,6 +45,7 @@
     persons = (await api.get('/api/persons?show=named')).items
   }
   $effect(() => { app.dataVersion; load().catch((e) => (err = e.message)) })
+  $effect(() => { media.value; untrack(() => { if (filter) showList(filter) }) })   // list of one decision / reason: only that type
 
   async function save() {
     saving = true; err = ''
@@ -52,7 +56,7 @@
   async function showList(f) {
     filter = f
     const qs = f === 'include' || f === 'skip' ? `decision=${f}` : `reason=${f}`
-    items = (await api.get(`/api/library/selection?${qs}&limit=500`)).items
+    items = (await api.get(withMedia(`/api/library/selection?${qs}&limit=500`))).items
   }
   async function decide(f, bin) {
     await api.post('/api/bins/put', { ids: [f.id], bin, source: 'review' })
@@ -107,6 +111,7 @@
 <div class="page" data-testid="library-page">
   <div class="page-head">
     <div class="grow"><h1>{t('nav.library')}</h1><div class="sub">{t('library.sub')}</div></div>
+    <MediaFilter counts={sel?.media_counts} />
   </div>
 
   {#if noArchive}
