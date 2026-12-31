@@ -6,7 +6,7 @@ English: [README.md](README.md)
 
 *Selbst gehostetes Aufräum-Werkzeug für große Fotosammlungen: kaputte Bilder, Dubletten und Überflüssiges finden und sicher aufräumen. Läuft lokal in Docker, ohne Cloud-Dienste.*
 
-**Version 0.10.0 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
+**Version 0.11.0 – Beta.** Änderungen stehen in [CHANGELOG.md](CHANGELOG.md) (englisch).
 
 ![Kaputtes Bild neben der heilen Kopie](docs/screenshots/compare.png)
 
@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Danach `http://<IP>:8765` öffnen und mit den [ersten Schritten](#erste-schritte) weitermachen.
 
-Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.10.1`.
+Das Image gibt es für `linux/amd64` und `linux/arm64`. Wer bewusst aktualisieren will, nimmt statt `latest` eine feste Version wie `ghcr.io/szillm/koalasift:0.11.0`.
 
 ## Docker Compose
 
