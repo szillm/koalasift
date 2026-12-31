@@ -260,7 +260,8 @@ CREATE TABLE IF NOT EXISTS st.sources (        -- image sources (libraries), see
     writable INTEGER NOT NULL DEFAULT 1,
     uid TEXT,                               -- content of .koalasift-id (recognition), or ''
     fsid TEXT,                              -- file system id of the drive (recognition fallback)
-    created_at REAL NOT NULL
+    created_at REAL NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'cleanup'    -- cleanup | preserve (archive: nothing is moved or removed)
 );
 CREATE TABLE IF NOT EXISTS st.access_issues (  -- folders/files with missing rights, see access.py
     path TEXT NOT NULL,                     -- folder (kind dir/files) or the unreadable entry
@@ -298,6 +299,28 @@ CREATE TABLE IF NOT EXISTS st.album_items (
     added_at REAL NOT NULL,
     PRIMARY KEY (album_id, sha)
 );
+CREATE TABLE IF NOT EXISTS st.libraries (       -- curated library targets (one for now), see library.py
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    path TEXT NOT NULL UNIQUE,              -- folder inside the container (below KS_ALLOWED_ROOTS)
+    template TEXT NOT NULL,                 -- folder structure, e.g. {year}/{date} {event}
+    created_at REAL,
+    synced_at REAL
+);
+CREATE TABLE IF NOT EXISTS st.library_items (   -- every copy written into a library
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL,
+    sha TEXT NOT NULL,                      -- content of the original (companions: <sha>:<ext>)
+    src_path TEXT NOT NULL,                 -- original it was copied from (index path)
+    rel TEXT NOT NULL,                      -- path of the copy inside the library
+    copy_sha TEXT NOT NULL,                 -- checksum of the copy when written
+    size INTEGER, mtime REAL,
+    state TEXT NOT NULL DEFAULT 'ok',       -- ok | deleted (by the user) | modified (by the user)
+    kind TEXT NOT NULL DEFAULT 'main',      -- main | companion (live photo video, .xmp, .aae)
+    copied_at REAL,
+    UNIQUE (library_id, sha)
+);
+CREATE INDEX IF NOT EXISTS st.library_items_src ON library_items(library_id, src_path);
 CREATE TABLE IF NOT EXISTS st.occ_pending (
     path TEXT PRIMARY KEY,
     added_at REAL NOT NULL
@@ -316,10 +339,13 @@ MIGRATIONS = [
     ("main", "files", "fps", "REAL"),
     ("main", "files", "codec", "TEXT"),
     ("main", "files", "vhash", "TEXT"),       # videos: pHash of 5 frames (hex, comma separated)
+    ("main", "files", "vhash_ver", "INTEGER"),  # version of vhash (video.VHASH_VER); older ones are redone
     ("main", "files", "lat", "REAL"),         # GPS position (decimal degrees), NULL = none / not read yet
     ("main", "files", "lon", "REAL"),
     ("main", "faces", "backend", "TEXT"),     # face model: opencv | insightface (NULL = insightface)
     ("main", "face_scan", "backend", "TEXT"),
+    ("st", "sources", "mode", "TEXT NOT NULL DEFAULT 'cleanup'"),
+    ("st", "persons", "main", "INTEGER NOT NULL DEFAULT 0"),   # main person: folder for pictures with several persons
 ]
 
 

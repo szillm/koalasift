@@ -4,6 +4,7 @@
   // Review mode: pick filters, then go through the images one by one in the big view.
   // K = keep, Del = remove, arrows = skip. Decisions are only collected in the two basket
   // columns (stored on the server) and carried out later in the "Check" overview.
+  import { binKey } from '../lib/sources.svelte.js'
   import { storeSet } from '../lib/storage.js'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
@@ -54,13 +55,32 @@
     const q = qs
     storeSet('ks-review', JSON.stringify({ folder, cat, sub, unreviewed }))
     if (index >= 0) return                      // the list is not reloaded during review mode
-    api.get('/api/review?' + q).then((r) => { if (q === qs) data = r })
+    api.get('/api/review?' + q + '&limit=0').then((r) => { if (q === qs) data = r })   // numbers only
   })
+  // the pictures themselves are loaded page by page (large libraries: 100,000+ pictures)
+  const PAGE = 400
+  let loading = false
+  async function more() {
+    if (loading || !data || data.items.length >= data.total) return
+    loading = true
+    try {
+      const r = await api.get(`/api/review?${qs}&offset=${data.items.length}&limit=${PAGE}`)
+      if (r.offset === data.items.length) data.items.push(...r.items)
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+    loading = false
+  }
+  $effect(() => { if (index >= 0 && data && index >= data.items.length - 40) more() })
 
-  function begin() { session = { kept: 0, removed: 0 }; index = 0 }
+  async function begin() {
+    session = { kept: 0, removed: 0 }
+    const r = await api.get(`/api/review?${qs}&offset=0&limit=${PAGE}`)
+    data = r
+    if (r.items.length) index = 0
+  }
   function close() { index = -1; app.dataVersion++ }
   function advance() {
     if (index < data.items.length - 1) index++
+    else if (data.items.length < data.total) more().then(() => { if (index < data.items.length - 1) index++ })
     else { toast(t('review.done_all'), { kind: 'success' }); close(); go('basket') }
   }
   async function decide(f, bin) {
@@ -131,8 +151,8 @@
   <p class="small muted marks">{t('reviewed.marks_hint')}</p>
   {#if bins.remove.length || bins.keep.length || hidden.remove || hidden.keep}
     <section class="card coll" data-testid="bins-summary">
-      <span class="pill remove">{t('bins.remove')}: <b>{num(bins.remove.length)}</b></span>
-      <span class="pill keep">{t('bins.keep')}: <b>{num(bins.keep.length)}</b></span>
+      <span class="pill remove">{t(binKey('remove'))}: <b>{num(bins.remove.length)}</b></span>
+      <span class="pill keep">{t(binKey('keep'))}: <b>{num(bins.keep.length)}</b></span>
       <span class="small muted grow">{t('bins.saved_hint')}</span>
       <button class="btn primary" onclick={() => go('basket')} data-testid="bins-open-check">{t('bins.check')}</button>
     </section>

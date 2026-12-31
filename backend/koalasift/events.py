@@ -35,7 +35,7 @@ from collections import Counter, defaultdict
 import numpy as np
 
 from . import geo
-from .catalog import SCOPED_SQL, filename_ts
+from .catalog import SCOPED_SQL, Row, filename_ts
 from .db import get_prefs, tx
 from .i18n import M
 
@@ -130,7 +130,7 @@ def representatives(rows: list[dict]) -> dict[str, dict]:
         k = (f.get("role") != "original", len(f["path"]), f["path"])
         cur = best.get(f["sha256"])
         if cur is None or k < cur["_k"]:
-            best[f["sha256"]] = {**f, "_k": k}
+            best[f["sha256"]] = Row({**f, "_k": k})
     return best
 
 

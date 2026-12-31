@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { binKey } from '../lib/sources.svelte.js'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
@@ -149,8 +150,8 @@
           oncheck={() => go('basket')} /></div>
       </section>
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
-        <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sel-keep"><Icon name="check" size={18} />{t('bins.to_keep')}</button>
-        <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sel-remove"><Icon name="cleanup" size={18} />{t('bins.to_remove')}</button>
+        <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sel-keep"><Icon name="check" size={18} />{t(binKey('keep', 'to'))}</button>
+        <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sel-remove"><Icon name="cleanup" size={18} />{t(binKey('remove', 'to'))}</button>
       </ActionBar>
       <JustifiedGrid items={p.items} {selected} onopen={(i) => (lbIndex = i)}>
         {#snippet badge(it)}{#if binOf.get(it.id)}<span class="bindot {binOf.get(it.id)}" title={t('bins.in_' + binOf.get(it.id))}></span>{/if}{/snippet}

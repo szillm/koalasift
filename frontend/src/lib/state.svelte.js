@@ -137,14 +137,19 @@ export async function perform(apiCall, { onDone, undo = true } = {}) {
     return res
   }
   const n = res?.done?.length
-  const errors = res?.errors?.length || 0
-  const text = n != null ? t('done.removed', { n, c: cleanupDir() }) : t('done.replaced')
+  // archive (preserve) sources: not an error, the pictures are only marked as "Skip"
+  const preserved = res?.preserved || 0
+  const errList = (res?.errors || []).filter((e) => !e.preserved)
+  const errors = errList.length
+  const text = n === 0 && preserved ? t('done.preserved', { n: preserved })
+    : n != null ? t('done.removed', { n, c: cleanupDir() }) : t('done.replaced')
   const batchId = res?.batch_id
   const replaced = n == null
   toast(text, {
     kind: errors ? 'warn' : 'success',
-    sub: errors ? t('done.errors', { n: errors }) + ': ' + res.errors.map((e) => e.error).slice(0, 2).join('; ') : app.me?.nextcloud ? t('done.occ') : undefined,
-    group: errors ? null : replaced ? 'done-replaced' : 'done-removed',
+    sub: errors ? t('done.errors', { n: errors }) + ': ' + errList.map((e) => e.error).slice(0, 2).join('; ')
+      : preserved && n ? t('done.preserved', { n: preserved }) : app.me?.nextcloud ? t('done.occ') : undefined,
+    group: errors || preserved ? null : replaced ? 'done-replaced' : 'done-removed',
     n: replaced ? 1 : n,
     plural: replaced ? (k) => t('done.replaced_n', { n: k }) : (k) => t('done.removed', { n: k, c: cleanupDir() }),
     batches: undo && batchId ? [batchId] : null,

@@ -26,8 +26,8 @@ from typing import Any
 from .config import settings
 from .db import get_con, get_prefs, tx
 from .i18n import M, render
-from .paths import (I18nError, PathError, abs_path, cleanup_root, guard_write, is_in_cleanup, library_of,
-                    norm_rel, raw_message, rel_in_library)
+from .paths import (I18nError, PathError, PreservedError, abs_path, allow_preserved, cleanup_root, guard_write,
+                    is_in_cleanup, is_preserved, library_of, norm_rel, raw_message, rel_in_library)
 from .scope import included_folders
 from . import sources
 
@@ -36,6 +36,27 @@ _lock = threading.Lock()  # serialize all file system actions
 
 class ActionError(I18nError):
     """Messages are i18n markers (M()): str() translates, raw_message() keeps the marker."""
+
+
+class Preserved(ActionError):
+    """Refused because the file's source is an archive (mode "preserve")."""
+
+
+def _err(f: dict, e: Exception) -> dict:
+    """Error entry of a refused file; archive refusals are marked so callers can count them."""
+    d = {"id": f["id"], "path": f["path"], "error": str(e)}
+    if isinstance(e, (Preserved, PreservedError)):
+        d["preserved"] = True
+    return d
+
+
+# backups of broken originals replaced in archive (preserve) sources: nothing may be created in
+# such a source, so the replaced bytes are kept in the data folder (journal + undo)
+BACKUP_DIR = "replaced"
+
+
+def _backup_abs(rel: str):
+    return settings.data_dir / BACKUP_DIR / rel
 
 
 # ---------------------------------------------------------------- journal
@@ -189,7 +210,13 @@ def kept_paths(con=None) -> set[str]:
     return {r[0] for r in con.execute("SELECT path FROM st.file_flags WHERE flag='keep'")}
 
 
-def _check_actionable(f: dict, kept: set[str] | None = None) -> None:
+def _check_actionable(f: dict, kept: set[str] | None = None, replace: bool = False) -> None:
+    """replace=True: the only change an archive (preserve) source allows - replacing a broken
+    picture by a verified intact copy."""
+    if not replace:
+        lib = library_of(f["path"])
+        if is_preserved(lib):
+            raise Preserved(M("actions.source_preserved", name=lib.name))
     if kept is not None and f["path"] in kept:
         raise ActionError(M("actions.kept"))
     if f["status"] != "present" or not f.get("scanned_at"):
@@ -258,12 +285,20 @@ def remove_files(ids: list[int], reason: str, label: str, dry_run: bool,
             plan.append({"id": f["id"], "src": f["path"], "dst": dst, "size": f["size"],
                          "companion": comp, "companion_dst": comp_dst})
         except (ActionError, PathError) as e:
-            errors.append({"id": f["id"], "path": f["path"], "error": str(e)})
+            errors.append(_err(f, e))
+    preserved = sum(1 for e in errors if e.get("preserved"))
     if dry_run:
         _record_dry(con, [{"src": p["src"], "dst": p["dst"], "kind": "move", "source": src_of(p["id"]),
                            "reason": reason, "file_id": p["id"], "size": p["size"]} for p in plan])
-        return {"dry_run": True, "plan": plan, "errors": errors}
+        return {"dry_run": True, "plan": plan, "errors": errors, "preserved": preserved}
 
+    if preserved:
+        # archive (preserve) sources: the decision is kept as "Skip" (remove column of the
+        # review basket) instead of moving the file
+        from . import bins
+        pres = [e["id"] for e in errors if e.get("preserved")]
+        for sid_ in {src_of(i) for i in pres}:
+            bins.put([i for i in pres if src_of(i) == sid_], "remove", source=sid_)
     done = []
     with _lock:
         batch = _new_batch(con, label, "remove")
@@ -289,14 +324,14 @@ def remove_files(ids: list[int], reason: str, label: str, dry_run: bool,
             except Exception as e:
                 _finish(con, aid, "failed", raw_message(e))
                 errors.append({"id": p["id"], "path": p["src"], "error": str(e)})
-    return {"dry_run": False, "batch_id": batch, "done": done, "errors": errors}
+    return {"dry_run": False, "batch_id": batch, "done": done, "errors": errors, "preserved": preserved}
 
 
 # ---------------------------------------------------------------- replace
 _ANALYSIS_COLS = ["sha256", "format", "width", "height", "phash", "dhash", "rh25", "rh50", "rh75",
                   "make", "model", "taken_at", "software", "has_gps", "orientation", "integrity",
                   "severity", "analysis_ver", "integrity_detail", "gray_fraction", "intact_fraction",
-                  "sharpness", "jpeg_quality", "bpp", "thumb", "duration", "fps", "codec", "vhash", "lat", "lon"]
+                  "sharpness", "jpeg_quality", "bpp", "thumb", "duration", "fps", "codec", "vhash", "vhash_ver", "lat", "lon"]
 
 
 def _restore_analysis(con, file_id: int, values: dict, path) -> None:
@@ -417,7 +452,8 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
     if broken_id not in files or cand_id not in files:
         raise ActionError(M("actions.file_not_found"))
     b, c = files[broken_id], files[cand_id]
-    _check_actionable(b)
+    _check_actionable(b, replace=True)
+    archive = is_preserved(library_of(b["path"]))
     if c["status"] != "present" or not c.get("included"):
         raise ActionError(M("actions.replacement_unavailable"))
     if c["integrity"] != "ok":
@@ -440,6 +476,8 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
     if _family(b) != _family(c, "!"):
         raise ActionError(M("actions.format_mismatch", a=b['format'] or M("actions.unreadable"), b=c['format']))
     allowed = included_folders(con)
+    if archive:
+        return _replace_preserved(con, b, c, reason, dry_run, allowed)
     dst_broken = _free_target(cleanup_target(b["path"]))
     plan = {"broken": b["path"], "broken_to": dst_broken, "copy_from": c["path"],
             "copy_to": b["path"], "size_broken": b["size"], "size_copy": c["size"]}
@@ -500,6 +538,89 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
     return {"dry_run": False, "batch_id": batch, "plan": plan}
 
 
+def _copy_verified(src, dst, sha: str | None = None) -> str:
+    """Copy src to dst (bytes, mtime, mode), flush to disk and return the SHA-256 of the copy;
+    with ``sha`` the copy must match it."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(src, dst)
+    try:
+        shutil.copystat(src, dst)
+    except OSError:
+        st = os.stat(src)
+        os.utime(dst, ns=(st.st_atime_ns, st.st_mtime_ns))
+    with open(dst, "rb") as fh:
+        os.fsync(fh.fileno())
+    got = _sha256(dst)
+    if sha is not None and got != sha:
+        raise ActionError(M("actions.copy_mismatch"))
+    return got
+
+
+def _replace_preserved(con, b: dict, c: dict, reason: str, dry_run: bool, allowed: set[str]) -> dict:
+    """Replace in an archive (preserve) source: the broken original is not moved anywhere in the
+    source. Its bytes go to a backup in the data folder (verified), then the intact copy takes
+    its place in one atomic rename. Undo writes the backup back."""
+    day = f"{dt.date.today():%Y-%m-%d}"
+    lib = library_of(b["path"])
+    backup_rel = posixpath.join(day, f"{int(time.time() * 1000)}-{b['id']}",
+                                (lib.prefix.lstrip(":") or "source"), rel_in_library(b["path"], lib))
+    plan = {"broken": b["path"], "broken_to": None, "backup": True, "copy_from": c["path"],
+            "copy_to": b["path"], "size_broken": b["size"], "size_copy": c["size"]}
+    if dry_run:
+        _record_dry(con, [{"src": b["path"], "dst": "", "kind": "replace", "source": "broken",
+                           "reason": reason, "file_id": b["id"], "copy_from": c["path"], "size": b["size"]}])
+        return {"dry_run": True, "plan": plan}
+    with _lock, allow_preserved():
+        batch = _new_batch(con, M("actions.batch_replace", name=posixpath.basename(b['path'])), "replace")
+        extra = {"file_id": b["id"], "cand_id": c["id"], "backup": backup_rel, "archive": True,
+                 "copy_from": c["path"], "sha_copy": c["sha256"], "sha_broken": b["sha256"],
+                 "orig": {k: b[k] for k in _ANALYSIS_COLS}}
+        aid = _plan(con, batch, "replace", b["path"], None, reason, extra)
+        src_abs = guard_write(b["path"], allowed)
+        tmp_rel = posixpath.join(posixpath.dirname(b["path"]),
+                                 f".koalasift-tmp-{os.getpid()}-{int(time.time() * 1000)}")
+        tmp_abs = guard_write(tmp_rel, allowed | {posixpath.dirname(tmp_rel)})
+        bak = _backup_abs(backup_rel)
+        try:
+            st_b = src_abs.stat()
+            extra["sha_broken_file"] = _copy_verified(src_abs, bak)   # exact bytes of the original
+            _copy_verified(abs_path(c["path"]), tmp_abs, c["sha256"])
+            _chmod(tmp_abs, st_b.st_mode & 0o777)
+            try:
+                os.chown(tmp_abs, st_b.st_uid, st_b.st_gid)
+            except OSError:
+                pass
+            os.replace(tmp_abs, src_abs)          # atomic: the path is never empty
+            _fsync_dir(src_abs.parent)
+            _restore_analysis(con, b["id"], {k: c[k] for k in _ANALYSIS_COLS}, src_abs)
+            _refresh_caches(con, b["id"], b["sha256"])
+            with tx(con):
+                con.execute("DELETE FROM st.dry_plans WHERE src=?", (b["path"],))
+            _finish(con, aid, "done", extra=extra)
+            _occ_add(con, b["path"])
+        except Exception as e:
+            if os.path.lexists(tmp_abs):
+                os.unlink(tmp_abs)
+            _finish(con, aid, "failed", raw_message(e))
+            raise ActionError(raw_message(e))
+    return {"dry_run": False, "batch_id": batch, "plan": plan}
+
+
+def list_archive_backups() -> list[dict]:
+    """Originals kept in the data folder after a replace in an archive source (still undoable)."""
+    con = get_con()
+    out = []
+    for r in con.execute("SELECT * FROM st.actions WHERE kind='replace' AND status='done' ORDER BY id DESC"):
+        extra = json.loads(r["extra"] or "{}")
+        if not extra.get("archive") or not extra.get("backup"):
+            continue
+        bak = _backup_abs(extra["backup"])
+        out.append({"action_id": r["id"], "path": r["src"], "ts": r["ts"], "reason": r["reason"],
+                    "copy_from": extra.get("copy_from"), "backup": f"{BACKUP_DIR}/{extra['backup']}",
+                    "bytes": bak.stat().st_size if bak.is_file() else 0, "present": bak.is_file()})
+    return out
+
+
 # ---------------------------------------------------------------- organize (folder structure)
 def _relocate_row(con, file_id: int, old: str, new: str) -> None:
     """The file at ``old`` now lives at ``new``: move its index entry and the decisions stored
@@ -532,6 +653,9 @@ def organize_files(moves: list[dict], allowed_new: set[str], label: str) -> dict
                 f = _load_files(con, [m["file_id"]])
                 if not f or f[0]["path"] != m["src"] or f[0]["status"] != "present":
                     raise ActionError(M("actions.not_in_index_path", path=m["src"]))
+                lib = library_of(m["src"])
+                if is_preserved(lib):
+                    raise Preserved(M("actions.source_preserved", name=lib.name))
                 _move(m["src"], m["dst"], allowed)
                 if m.get("companion"):
                     try:
@@ -552,8 +676,10 @@ def organize_files(moves: list[dict], allowed_new: set[str], label: str) -> dict
 
 # ---------------------------------------------------------------- undo
 def undo_action(action_id: int) -> dict:
+    """Undo puts things back as they were; in an archive (preserve) source that is allowed too
+    (it never removes anything there)."""
     con = get_con()
-    with _lock:
+    with _lock, allow_preserved():
         a = con.execute("SELECT * FROM st.actions WHERE id=?", (action_id,)).fetchone()
         if not a:
             raise ActionError(M("actions.action_not_found"))
@@ -598,6 +724,36 @@ def undo_action(action_id: int) -> dict:
                 with tx(con):
                     con.execute("UPDATE files SET status='present' WHERE id=?",
                                 (extra.get("file_id"),))
+            elif extra.get("backup"):  # replace in an archive: write the backed-up original back
+                cur = guard_write(a["src"], allowed)
+                if not cur.exists():
+                    raise ActionError(M("actions.replaced_missing"))
+                if _sha256(cur) != extra.get("sha_copy"):
+                    raise ActionError(M("actions.orig_changed"))
+                bak = _backup_abs(extra["backup"])
+                if not bak.is_file():
+                    raise ActionError(M("actions.backup_missing"))
+                tmp_rel = posixpath.join(posixpath.dirname(a["src"]),
+                                         f".koalasift-tmp-{os.getpid()}-{int(time.time() * 1000)}")
+                tmp_abs = guard_write(tmp_rel, allowed)
+                st_c = cur.stat()
+                try:
+                    _copy_verified(bak, tmp_abs, extra.get("sha_broken_file"))
+                    _chmod(tmp_abs, st_c.st_mode & 0o777)
+                    try:
+                        os.chown(tmp_abs, st_c.st_uid, st_c.st_gid)
+                    except OSError:
+                        pass
+                    os.replace(tmp_abs, cur)
+                    _fsync_dir(cur.parent)
+                except Exception:
+                    if os.path.lexists(tmp_abs):
+                        os.unlink(tmp_abs)
+                    raise
+                bak.unlink()                        # the original is back in place
+                if extra.get("orig"):
+                    _restore_analysis(con, extra["file_id"], extra["orig"], cur)
+                _refresh_caches(con, extra["file_id"], extra.get("sha_copy"), extra.get("sha_broken"))
             else:  # replace
                 cur = abs_path(a["src"])
                 if not cur.exists():
@@ -698,6 +854,10 @@ def purge(paths: list[str], confirm: str, dry_run: bool) -> dict:
             raise ActionError(M("actions.not_cleanup_target", path=p))
         targets.append({"path": p, "name": posixpath.basename(p), "files": 1, "bytes": a.stat().st_size,
                         "file": True})
+    for t in targets:
+        lib = library_of(t["path"])
+        if is_preserved(lib):                 # archive: nothing is ever deleted there
+            raise Preserved(M("actions.purge_preserved", name=lib.name))
     if dry_run:
         return {"dry_run": True, "plan": targets}
     with _lock:

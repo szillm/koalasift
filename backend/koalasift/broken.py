@@ -16,6 +16,7 @@ on their own. Different aspect ratios are never the same picture.
 """
 from __future__ import annotations
 
+import os
 import threading
 from pathlib import Path
 
@@ -23,9 +24,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .catalog import Catalog, get_catalog, public, severity_of
+from .catalog import Catalog, cache_slot, get_catalog, public, severity_of
 from .config import settings
 from .db import get_con, get_prefs, i64_to_u64
+from .i18n import current as current_lang
 from .i18n import tr
 from .imaging import orient
 from .paths import abs_path
@@ -39,6 +41,8 @@ TILES = 6                # tiles per side; the worst tile decides
 BORDER_TRIM = 0.04       # margin at the break that is ignored (garbage rows near the damage)
 SIM_VER = "v2"           # bump when the similarity measure changes (cache key)
 BYTES_MIN = 4096
+BYTES_MAX = 256 * 1024 * 1024      # larger broken files are not compared byte by byte
+BYTES_CHUNK = 4 * 1024 * 1024
 _vec_cache: dict = {}
 _vec_lock = threading.Lock()
 
@@ -146,19 +150,48 @@ def _image_similarity(b: dict, c: dict, box: tuple) -> float | None:
     return round(sim * (0.85 + 0.15 * tone), 4)
 
 
+def _last_nonzero(path: str, size: int) -> int:
+    """Length of the file without trailing zero padding, read backwards in small chunks
+    (never the whole file: broken files can be large videos)."""
+    end = size
+    with open(path, "rb") as fh:
+        while end > 0:
+            start = max(0, end - BYTES_CHUNK)
+            fh.seek(start)
+            nz = np.flatnonzero(np.frombuffer(fh.read(end - start), np.uint8))
+            if nz.size:
+                return start + int(nz[-1]) + 1
+            end = start
+    return 0
+
+
 def _byte_similarity(b: dict, c: dict) -> float | None:
-    """Share of equal bytes (same offsets) over the part the broken file still holds."""
+    """Share of equal bytes (same offsets) over the part the broken file still holds.
+
+    Compared in chunks with bounded memory; files above BYTES_MAX are not compared byte by
+    byte (a large broken file, e.g. a video, would otherwise need gigabytes of RAM)."""
     try:
-        a = np.fromfile(abs_path(b["path"]), np.uint8)
-        nz = np.flatnonzero(a)
-        a = a[: int(nz[-1]) + 1] if nz.size else a[:0]     # zero padding holds nothing
-        if a.size < BYTES_MIN:
+        pa, pc = abs_path(b["path"]), abs_path(c["path"])
+        size_a = os.path.getsize(pa)
+        if size_a > BYTES_MAX:
             return None
-        o = np.fromfile(abs_path(c["path"]), np.uint8, count=a.size)
-        n = min(a.size, o.size)
-        if n < BYTES_MIN or n < 0.5 * a.size:
+        n_a = _last_nonzero(pa, size_a)                  # zero padding holds nothing
+        if n_a < BYTES_MIN:
             return None
-        return round(float((a[:n] == o[:n]).sum()) / a.size, 4)
+        n = min(n_a, os.path.getsize(pc))
+        if n < BYTES_MIN or n < 0.5 * n_a:
+            return None
+        equal = 0
+        with open(pa, "rb") as fa, open(pc, "rb") as fc:
+            done = 0
+            while done < n:
+                k = min(BYTES_CHUNK, n - done)
+                xa = np.frombuffer(fa.read(k), np.uint8)
+                xc = np.frombuffer(fc.read(k), np.uint8)
+                m = min(xa.size, xc.size)
+                equal += int(np.count_nonzero(xa[:m] == xc[:m]))
+                done += k
+        return round(equal / n_a, 4)
     except OSError:
         return None
 
@@ -291,7 +324,7 @@ def candidates(cat: Catalog, fid: int, limit: int = 6, min_sim: float | None = N
     include_rejected also returns pre-selected candidates below the similarity
     threshold (marked rejected=True) so the UI can explain why none was offered."""
     b = cat.files.get(fid)
-    if not b:
+    if not b or b.get("media") == "video":       # broken videos: no replacement search (yet)
         return []
     if min_sim is None:
         min_sim = float(get_prefs().get("replace_min_similarity", 0.9))
@@ -380,6 +413,11 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
     min_sim = float(get_prefs().get("replace_min_similarity", 0.9))
     items = []
     counts = {"with": 0, "unsure": 0, "without": 0, "suspect": 0, "accepted": 0}
+    best_cache = cache_slot("broken_best")
+    lang = current_lang()
+    cand_sig = tuple(get_con().execute("SELECT COUNT(*), TOTAL(sim) FROM cand_sim").fetchone())
+    if len(best_cache) > 50000:
+        best_cache.clear()
     for f in cat.files.values():
         sev = severity_of(f)
         if sev is None:
@@ -387,8 +425,12 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
         if folder and not (f["folder"] == folder or f["folder"].startswith(folder + "/")):
             continue
         accepted = (f["path"], f["sha256"]) in ok_flags
-        cands = candidates(cat, f["id"], limit=1, min_sim=min_sim, include_rejected=True)
-        best = cands[0] if cands else None
+        key = (f["id"], min_sim, lang, cand_sig)
+        if key not in best_cache:
+            # the best candidate only changes with the index (cache slot), the visual search or the threshold
+            cands = candidates(cat, f["id"], limit=1, min_sim=min_sim, include_rejected=True)
+            best_cache[key] = cands[0] if cands else None
+        best = best_cache[key]
         if accepted:
             k = "accepted"
         elif sev == "suspect":

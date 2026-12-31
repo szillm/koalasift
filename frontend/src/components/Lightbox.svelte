@@ -6,7 +6,7 @@
   // button or "i"; the state is remembered. Arrows / swipe navigate, Escape closes,
   // wheel / double click / pinch zoom (the original is loaded when zoomed in).
   import { storeSet } from '../lib/storage.js'
-  import { srcLabel, isOffline, sourceOf } from '../lib/sources.svelte.js'
+  import { srcLabel, isOffline, sourceOf, isPreserved } from '../lib/sources.svelte.js'
   import { onMount } from 'svelte'
   import { t } from '../lib/i18n.js'
   import { api, previewUrl } from '../lib/api.js'
@@ -97,8 +97,8 @@
     {#if item.media === 'video'}<span class="badge neutral" data-testid="lightbox-video"><Icon name="video" size={14} /> {clock(item.duration)}</span>{:else}
     <button class="icon-btn" class:on={scale > 1} title={t('lightbox.zoom')} onclick={() => (scale > 1 ? zs.reset() : zs.zoomAt(3))}><Icon name="zoom" /></button>{/if}
     {#if actions}{@render actions(item)}{/if}
-    {#if onkeep}<button class="btn success small" onclick={() => onkeep(item)} title="K"><Icon name="check" size={16} />{t('common.keep')}</button>{/if}
-    {#if onremove}<button class="btn danger small" onclick={() => onremove(item)} title={t('keys.del')}><Icon name="cleanup" size={16} />{t('common.remove')}</button>{/if}
+    {#if onkeep}<button class="btn success small" onclick={() => onkeep(item)} title="K" data-testid="lightbox-keep"><Icon name="check" size={16} />{isPreserved(item.path) ? t('preserve.include') : t('common.keep')}</button>{/if}
+    {#if onremove}<button class="btn danger small" onclick={() => onremove(item)} title={isPreserved(item.path) ? t('preserve.skip_hint') + ' (' + t('keys.del') + ')' : t('keys.del')} data-testid="lightbox-remove"><Icon name="cleanup" size={16} />{isPreserved(item.path) ? t('preserve.skip') : t('common.remove')}</button>{/if}
     <button class="icon-btn" title={t('thumbs.rebuild_one')} data-testid="rebuild-thumb" disabled={rebuilding} onclick={rebuild}><Icon name="refresh" /></button>
     <button class="icon-btn" class:on={info} title={t('lightbox.info') + ' (I)'} data-testid="info-toggle" onclick={() => (info = !info)}><Icon name="info" /></button>
   </header>

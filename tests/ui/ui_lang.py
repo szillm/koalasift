@@ -110,7 +110,7 @@ def main():
         check("EN settings: third-party notices link", nl.endswith("/THIRD_PARTY_NOTICES.md"), nl)
 
         # keys of the interface dictionary: a visible "prefix.name" with a known prefix = untranslated
-        prefixes = {"nav", "common", "dash", "flow", "folders", "broken", "dupes", "bins", "kept", "reviewed",
+        prefixes = {"nav", "preserve", "common", "dash", "flow", "folders", "broken", "dupes", "bins", "kept", "reviewed",
                      "review", "cleanup", "settings", "sources", "access", "wizard", "term", "lang", "log",
                      "people", "suggest", "scan", "reset", "thumbs", "models", "account", "why", "time", "film",
                      "soon", "roles", "info", "grid", "keys", "dry", "occ", "done", "setup", "login", "api",

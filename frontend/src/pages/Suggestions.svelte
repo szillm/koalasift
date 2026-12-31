@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { binKey } from '../lib/sources.svelte.js'
   import { storeSet } from '../lib/storage.js'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
@@ -126,8 +127,8 @@
         </div>
       {/if}
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
-        <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sugg-keep"><Icon name="check" size={18} />{t('bins.to_keep')}</button>
-        <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sugg-remove"><Icon name="cleanup" size={18} />{t('bins.to_remove')}</button>
+        <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sugg-keep"><Icon name="check" size={18} />{t(binKey('keep', 'to'))}</button>
+        <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sugg-remove"><Icon name="cleanup" size={18} />{t(binKey('remove', 'to'))}</button>
       </ActionBar>
       {#if !data}
         <div class="empty">{t('common.loading')}</div>

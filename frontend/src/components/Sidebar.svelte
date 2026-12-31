@@ -29,6 +29,7 @@
       { id: 'events', icon: 'calendar' },
       { id: 'albums', icon: 'album' },
       { id: 'structure', icon: 'tree' },
+      { id: 'library', icon: 'album' },
     ] },
     { title: 'nav.section_more', items: [
       { id: 'videos', icon: 'video' },

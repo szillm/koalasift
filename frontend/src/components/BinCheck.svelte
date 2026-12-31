@@ -5,7 +5,7 @@
   // other column with the arrow button or by dragging (several at once when selected).
   // Click selects, double click opens the big view. The "To remove" column is then moved to the
   // cleanup folder in one batch (dry run, log and undo as everywhere else).
-  import { srcLabel } from '../lib/sources.svelte.js'
+  import { srcLabel, binKey, isPreserved } from '../lib/sources.svelte.js'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
@@ -34,8 +34,11 @@
     sel[b].clear()
     onchange()
   }
+  // pictures of archive (preserve) sources are never moved: they stay marked as "Skip"
+  const movable = $derived(bins.remove.filter((f) => sel.remove.has(f.id) && !isPreserved(f.path)).map((f) => f.id))
+  const keptBack = $derived(sel.remove.size - movable.length)
   async function apply() {
-    const ids = [...sel.remove]
+    const ids = movable
     if (!ids.length) return
     const prot = bins.remove.filter((f) => sel.remove.has(f.id) && f.protected).length
     const ok = await confirmDialog(t('bins.apply_title'), t('bins.apply_confirm', { n: num(ids.length), c: cleanupDir() }) +
@@ -95,19 +98,20 @@
       <section class="col {b}" class:over={over === b} data-testid={`check-${b}`}
         ondragover={(e) => { e.preventDefault(); over = b }} ondragleave={() => (over = null)} ondrop={(e) => drop(e, b)}>
         <div class="colhead">
-          <b>{t('bins.' + b)}</b><span class="muted" data-testid={`check-${b}-count`}>{num(bins[b].length)}</span>
+          <b>{t(binKey(b))}</b><span class="muted" data-testid={`check-${b}-count`}>{num(bins[b].length)}</span>
           {#if sel[b].size}<span class="small">· {t('common.selected', { n: sel[b].size })}</span>{/if}
         </div>
         <div class="tools">
           <button class="btn small" onclick={() => selectAll(b)} disabled={!bins[b].length} data-testid={`check-${b}-all`}>
             {sel[b].size && sel[b].size === bins[b].length ? t('common.clear_selection') : t('sugg.select_all')}</button>
           <button class="btn small" onclick={() => move([...sel[b]], other(b))} disabled={!sel[b].size} title={!sel[b].size ? t('why.select_first') : ''} data-testid={`check-${b}-move`}>
-            {b === 'remove' ? t('bins.to_keep') : t('bins.to_remove')}</button>
+            {b === 'remove' ? t(binKey('keep', 'to')) : t(binKey('remove', 'to'))}</button>
           <button class="btn small" onclick={() => unbin(b)} disabled={!sel[b].size} title={!sel[b].size ? t('why.select_first') : ''}>{t('bins.unbin')}</button>
           <span class="spacer"></span>
           {#if b === 'remove'}
-            <button class="btn danger small" onclick={apply} disabled={!sel.remove.size} title={!sel.remove.size ? t('why.select_first') : ''} data-testid="check-apply">
-              <Icon name="cleanup" size={16} />{t('bins.apply_n', { n: sel.remove.size, dir: cleanupDir() })}</button>
+            <button class="btn danger small" onclick={apply} disabled={!movable.length}
+              title={!sel.remove.size ? t('why.select_first') : !movable.length ? t('preserve.why_apply') : ''} data-testid="check-apply">
+              <Icon name="cleanup" size={16} />{t('bins.apply_n', { n: movable.length, dir: cleanupDir() })}</button>
           {:else}
             <button class="btn success small" onclick={finish} disabled={!bins.keep.length} data-testid="check-finish">
               <Icon name="check" size={16} />{sel.keep.size ? t('bins.finish_n', { n: sel.keep.size }) : t('bins.finish')}</button>
@@ -115,6 +119,7 @@
         </div>
         <!-- the hint keeps its space when hidden: tiles must not jump under the mouse (double click) -->
         {#if bins[b].length}<div class="whyslot" class:off={sel[b].size > 0}><Why text={t('why.select_first')} /></div>{/if}
+        {#if b === 'remove' && keptBack > 0}<Why testid="check-preserved" text={t('preserve.kept_back', { n: keptBack })} />{/if}
         {#if bins[b].length}
           <div class="gridwrap" data-testid={`check-${b}-grid`}>
             <JustifiedGrid items={bins[b]} selected={sel[b]} clickSelects groupByDate={false} timeline={false} targetHeight={150}
@@ -122,7 +127,7 @@
               tileTitle={(f) => (f.note ? `${srcLabel(f.folder)}\n${f.note}` : srcLabel(f.folder))}>
               {#snippet badge(f)}
                 {#if f.protected}<span class="prot" title={t('bins.protected', { names: f.important.join(', ') })} data-testid="check-protected"><Icon name="shield" size={14} /></span>{/if}
-                <button class="mv" title={b === 'remove' ? t('bins.to_keep') : t('bins.to_remove')} data-testid="check-tile-move"
+                <button class="mv" title={b === 'remove' ? t(binKey('keep', 'to')) : t(binKey('remove', 'to'))} data-testid="check-tile-move"
                   onclick={(e) => { e.stopPropagation(); move(sel[b].has(f.id) ? [...sel[b]] : [f.id], other(b)) }}
                   ondblclick={(e) => e.stopPropagation()}>
                   <Icon name={b === 'remove' ? 'right' : 'left'} size={16} /></button>

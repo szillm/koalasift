@@ -81,6 +81,8 @@ def plan(prefix: str, base: str, template: str, event_ids: list[int] | None = No
     ok, why = sources.check(lib)
     if not ok:
         raise PlanError(M("organize.source_offline", name=lib.name, why=why))
+    if lib.mode == "preserve":            # archive: its folders are never rearranged
+        raise PlanError(M("organize.source_preserved", name=lib.name))
 
     cat = get_catalog()
     titles = events.titles(con)

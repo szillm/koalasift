@@ -1,15 +1,16 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
-  import { srcLabel } from '../lib/sources.svelte.js'
+  import { srcLabel, isPreserved } from '../lib/sources.svelte.js'
   import { personFilter } from '../lib/person.svelte.js'
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
-  import { app, confirmDialog, perform } from '../lib/state.svelte.js'
+  import { app, confirmDialog, perform, toast } from '../lib/state.svelte.js'
   import { bytes, camera, clock, dateTime, num, resolution } from '../lib/format.js'
-  import { folderLink } from '../lib/router.svelte.js'
+  import { folderLink, go } from '../lib/router.svelte.js'
   import Icon from '../components/Icon.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import DupeCompare from '../components/DupeCompare.svelte'
 
   let mode = $state('all')
   let threshold = $state(null)
@@ -21,6 +22,7 @@
   let removeSets = $state({})   // group key -> array of ids marked for removal
   let lb = $state(null)
   let lbIndex = $state(0)
+  let cmp = $state(-1)          // index of the group shown side by side (-1: none)
   let ruleKeep = $state('')
   let ruleRemove = $state('')
   let rulePreview = $state(null)
@@ -31,13 +33,16 @@
   $effect(() => {
     if (threshold === null) api.get('/api/prefs').then((p) => (threshold = p.similar_threshold))
   })
+  let loadSeq = 0
   $effect(() => {
     app.dataVersion
     if (threshold === null) return
     const qs = new URLSearchParams({ mode, threshold, min_size: minSize, offset: page * PAGE, limit: PAGE })
     if (folder) qs.set('folder', folder)
     if (personFilter.id) qs.set('person', personFilter.id)
+    const seq = ++loadSeq                       // a slower earlier answer must not overwrite a newer one
     api.get('/api/dupes?' + qs).then((r) => {
+      if (seq !== loadSeq) return
       data = r
       const rs = {}
       for (const g of r.groups) rs[g.key] = g.ids.filter((i) => i !== g.keep && !g.protected?.includes(i))
@@ -86,6 +91,23 @@
     rulePreview = null
   }
   function openLb(g, i) { lb = g.items; lbIndex = i }
+  // decisions of one group into the review basket (keep / remove columns), like in review mode
+  async function toBasket(g) {
+    const rm = removeSets[g.key] || []
+    const keep = g.ids.filter((i) => !rm.includes(i))
+    if (rm.length) await api.post('/api/bins/put', { ids: rm, bin: 'remove', source: 'dupes' })
+    if (keep.length) await api.post('/api/bins/put', { ids: keep, bin: 'keep', source: 'dupes' })
+    app.binsVersion++
+    toast(t('bins.put_remove', { n: rm.length }), { kind: 'success', action: { label: t('bins.check'), run: () => go('basket') } })
+  }
+  async function cmpApply() {
+    const g = data.groups[cmp]
+    await applyGroups([g])
+  }
+  function cmpMove(d) {
+    const n = data.groups.length
+    if (cmp + d >= 0 && cmp + d < n) cmp += d
+  }
   const pages = $derived(data ? Math.ceil(data.total / PAGE) : 0)
 </script>
 
@@ -123,12 +145,13 @@
       <div class="rule-res">
         <p>{t('dupes.rule_result', { n: num(rulePreview.remove.length), g: num(rulePreview.groups.length), s: bytes(rulePreview.bytes) })}</p>
         {#if rulePreview.skipped_kept}<p class="small" data-testid="rule-kept">{t('dupes.rule_kept', { n: num(rulePreview.skipped_kept) })}</p>{/if}
-        {#if !rulePreview.remove.length}<p class="small muted">ⓘ {t('why.rule_nothing')}</p>{/if}
+        {#if rulePreview.preserved_note}<p class="small" data-testid="rule-preserved">{rulePreview.preserved_note}</p>{/if}
+        {#if !rulePreview.remove.length && !rulePreview.preserved?.length}<p class="small muted">ⓘ {t('why.rule_nothing')}</p>{/if}
         <div class="rule-list">
           {#each rulePreview.remove.slice(0, 200) as f}<div class="path">{srcLabel(f.path)}</div>{/each}
           {#if rulePreview.remove.length > 200}<div class="muted small">{t('common.and_more', { n: rulePreview.remove.length - 200 })}</div>{/if}
         </div>
-        <button class="btn danger" disabled={!rulePreview.remove.length} onclick={applyRule}>{t('dupes.rule_apply')}</button>
+        <button class="btn danger" disabled={!rulePreview.remove.length && !rulePreview.preserved?.length} onclick={applyRule} data-testid="rule-apply">{t('dupes.rule_apply')}</button>
       </div>
     {/if}
   </details>
@@ -156,10 +179,12 @@
     {#each data.groups as g (g.key)}
       <div class="group card">
         <div class="ghead">
-          <span class="badge neutral">{g.kind === 'exact' ? t('dupes.exact') : t('dupes.similar', { d: g.max_distance })}</span>
+          <span class="badge neutral" data-testid="dupe-kind">{g.kind === 'exact' ? t('dupes.exact') : g.media === 'video' ? t('dupes.content_same') : t('dupes.similar', { d: g.max_distance })}</span>
           <span class="small muted">{t('dupes.why', { r: g.keep_reasons.join(', ') })}</span>
           <span class="spacer"></span>
           <span class="small muted">{bytes(g.savings)}</span>
+          <button class="btn small" onclick={() => (cmp = data.groups.indexOf(g))} data-testid="dupe-compare-open">
+            <Icon name="swap" size={16} />{t('dupes.compare')}</button>
           <button class="btn small danger" onclick={() => applyGroups([g])} disabled={!removeSets[g.key]?.length}
             title={!removeSets[g.key]?.length ? t('why.group_nothing') : ''}>{t('dupes.apply_group')}</button>
         </div>
@@ -177,7 +202,7 @@
                   <span class="pill on kept" title={t('dupes.kept_hint')} data-testid="dupe-kept"><Icon name="shield" size={14} />{t('dupes.kept_marker')}</span>
                 {:else}
                 <button class="pill" class:on={!rm} onclick={() => toggle(g, f.id)}>
-                  {#if rm}<Icon name="cleanup" size={14} />{t('dupes.remove_marker')}{:else}<Icon name="check" size={14} />{t('dupes.keep_marker')}{/if}
+                  {#if rm}<Icon name="cleanup" size={14} />{isPreserved(f.path) ? t('preserve.skip') : t('dupes.remove_marker')}{:else}<Icon name="check" size={14} />{isPreserved(f.path) ? t('preserve.include') : t('dupes.keep_marker')}{/if}
                 </button>
                 {/if}
                 <button class="btn ghost small" title={t('dupes.keep_only_title')} onclick={() => keepOnly(g, f.id)}>{t('dupes.keep_only')}</button>
@@ -207,6 +232,12 @@
 
 {#if lb}
   <Lightbox items={lb} bind:index={lbIndex} onclose={() => (lb = null)} />
+{/if}
+{#if data && cmp >= 0 && data.groups[cmp]}
+  {@const g = data.groups[cmp]}
+  <DupeCompare group={g} removeSet={removeSets[g.key] || []} position={cmp + 1} total={data.groups.length}
+    ontoggle={(id) => toggle(g, id)} onkeeponly={(id) => keepOnly(g, id)} onapply={cmpApply} onbasket={() => toBasket(g)}
+    onclose={() => (cmp = -1)} onprev={() => cmpMove(-1)} onnext={() => cmpMove(1)} />
 {/if}
 
 <style>

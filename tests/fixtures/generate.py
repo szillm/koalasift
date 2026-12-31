@@ -612,7 +612,7 @@ EN_DIRS = {"Fotos": "Photos", "Handy": "Phone", "Kaputt": "Broken", "Event": "Ev
            "Screenshots": "Screenshots", "Regression": "Regression", "Ersatz": "Replacements", "Heil": "Healthy",
            "Unsicher Test": "Unsure test", "Original": "Original", "Kopie": "Copy", "WhatsApp Test": "WhatsApp test",
            "Videos": "Videos", "Reisen": "Travels", "Portugal": "Portugal", "Kamera": "Camera",
-           "WhatsApp": "WhatsApp", "Personenvideos": "People videos"}
+           "WhatsApp": "WhatsApp", "Personenvideos": "People videos", "Videodubletten": "Video duplicates"}
 EN_FILES = (("Foto ", "Photo "), ("Hintergrund ", "Background "), ("Logo Entwurf", "Logo draft"),
             ("Spruch ", "Quote "), ("Notizen", "Notes"), ("Dokument", "Document"), ("Flasche", "Bottle"),
             ("Nachtaufnahme", "Night shot"), ("Serie Foto ", "Series photo "), ("Urlaubsbild", "Holiday picture"))
@@ -1011,6 +1011,7 @@ class Library:
         self.videos()
         self.travels()
         self.face_videos()
+        self.video_dupes()
 
     # ------------------------------------------------------------------ Fotos/Handy + Sicherung/Handy Kopie
     def handy(self) -> None:
@@ -1438,6 +1439,58 @@ class Library:
             set_time(self.path(rel), when)
             self.note(rel, kind="video-face", media="video", duration=n / fps, persons=["p1"],
                       face_from=start / n, taken_at=when.isoformat())
+
+    # ------------------------------------------------------------------ Videodubletten (same content, other files)
+    def video_dupes(self) -> None:
+        """Content-identical videos with different files and dates (own top folder, added later,
+        so no other count changes): a camera clip, a smaller re-encoded WhatsApp forward one day
+        later, a re-saved copy with black bars (pillarbox) three days later, a copy stored
+        sideways with a rotation tag (shown upright), a byte copy, and a different clip of the
+        same length as a negative."""
+        if not have_ffmpeg():
+            return
+        vd = ("Videodubletten",)
+        fps, secs = 10, 6
+        base_when = dt.datetime(2024, 2, 18, 10, 15, 0)
+        frames = pan_frames(landscape(9300, 640, 240), 320, 240, secs * fps)
+        base = self.rel(*vd, f"VID_{base_when:%Y%m%d_%H%M%S}.mp4")
+        encode_video(self.path(base), frames, fps, base_when, crf=24)
+        set_time(self.path(base), base_when)
+        self.note(base, kind="video-dupe-base", media="video", duration=secs, width=320, height=240,
+                  taken_at=base_when.isoformat(), content_group="vd1")
+        # WhatsApp forward: smaller, more compressed, no metadata, date only in the name
+        when = base_when + dt.timedelta(days=1)
+        rel = self.rel(*vd, f"VID-{when:%Y%m%d}-WA0003.mp4")
+        reencode_video(self.path(base), self.path(rel), (224, 168), crf=34)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-dupe", media="video", content_group="vd1", similar_to=base, video_hints=["whatsapp"])
+        # re-saved three days later with black bars left and right (another format)
+        when = base_when + dt.timedelta(days=3)
+        rel = self.rel(*vd, f"VID-{when:%Y%m%d}-WA0007.mp4")
+        ensure_dir(self.path(rel))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", self.path(base),
+                        "-vf", "scale=192:144:flags=bicubic,pad=256:144:32:0:black", *X264, "-crf", "30", *BITEXACT,
+                        self.path(rel)], check=True)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-dupe", media="video", content_group="vd1", similar_to=base, letterbox=True)
+        # stored sideways with a rotation tag: players (and ffmpeg) show it upright again
+        when = base_when + dt.timedelta(days=2)
+        rel = self.rel(*vd, f"VID_{when:%Y%m%d}_090000.mp4")
+        side = [np.ascontiguousarray(np.rot90(f, -1)) for f in frames]   # clockwise; the tag turns it back
+        encode_video(self.path(rel), side, fps, when, crf=30, rotate=90)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-dupe", media="video", content_group="vd1", similar_to=base, rotated=True)
+        # byte copy under another name (identical)
+        rel = self.rel(*vd, "Kopie", f"VID_{base_when:%Y%m%d_%H%M%S}.mp4")
+        copy(self.path(base), self.path(rel))
+        self.note(rel, kind="video-dupe", media="video", content_group="vd1", dupe_of=base)
+        # negative: another clip of exactly the same length and size
+        when = base_when + dt.timedelta(minutes=20)
+        rel = self.rel(*vd, f"VID_{when:%Y%m%d_%H%M%S}.mp4")
+        encode_video(self.path(rel), pan_frames(landscape(9301, 640, 240), 320, 240, secs * fps),
+                     fps, when, crf=24)
+        set_time(self.path(rel), when)
+        self.note(rel, kind="video-dupe-negative", media="video", duration=secs, content_group=None)
 
     # ------------------------------------------------------------------ Fotos/Videos (+ copies in Sicherung)
     def videos(self) -> None:

@@ -11,6 +11,7 @@
   // no empty band is left. Height, collapsed state and size are remembered per browser.
   // `children` (e.g. the film strip) is rendered between the splitter and the columns, so the
   // splitter sits directly below the big view.
+  import { binKey } from '../lib/sources.svelte.js'
   import { t } from '../lib/i18n.js'
   import { thumbUrl } from '../lib/api.js'
   import { num } from '../lib/format.js'
@@ -107,9 +108,9 @@
     <div class="bar">
       {#if collapsed}
         <span class="sum" data-testid="bins-collapsed-summary">
-          <span class="dot remove"></span>{t('bins.remove')} <b>{num(bins.remove.length)}</b>
+          <span class="dot remove"></span>{t(binKey('remove'))} <b>{num(bins.remove.length)}</b>
           <span class="sep">·</span>
-          <span class="dot keep"></span>{t('bins.keep')} <b>{num(bins.keep.length)}</b>
+          <span class="dot keep"></span>{t(binKey('keep'))} <b>{num(bins.keep.length)}</b>
         </span>
       {:else}
         <span class="ttl">{t('bins.title')}</span>
@@ -134,7 +135,7 @@
       {#each ['remove', 'keep'] as b}
         <div class="bin {b}" data-testid={`bin-${b}`}>
           <div class="head">
-            <b>{t('bins.' + b)}</b><span class="n" data-testid={`bin-${b}-count`}>{num(bins[b].length)}</span>
+            <b>{t(binKey(b))}</b><span class="n" data-testid={`bin-${b}-count`}>{num(bins[b].length)}</span>
           </div>
           {#if b === 'remove'}
             <div class="thumbs" bind:offsetHeight={box}

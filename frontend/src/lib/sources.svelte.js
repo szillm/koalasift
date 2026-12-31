@@ -41,3 +41,23 @@ export function isOffline(path) {
   const l = sourceOf(path)
   return !!l && l.online === false
 }
+
+// ---- archive mode ("Preserve archive"): nothing in such a source is moved or removed;
+// "remove" decisions only mark a picture as "Skip", "keep" means "Include"
+export function isPreserved(path) {
+  return sourceOf(path)?.mode === 'preserve'
+}
+
+// 'none' (no archive source), 'all' (every source is an archive) or 'mixed'
+export function archiveMode() {
+  const l = libs()
+  const n = l.filter((x) => x.mode === 'preserve').length
+  return !n ? 'none' : n === l.length ? 'all' : 'mixed'
+}
+
+// i18n key of a basket column / bin action, following the archive mode of the sources
+export function binKey(b, kind = 'title') {
+  const m = archiveMode()
+  if (m === 'none') return kind === 'title' ? 'bins.' + b : 'bins.to_' + b
+  return `preserve.${kind}_${b}_${m}`
+}

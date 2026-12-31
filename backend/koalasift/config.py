@@ -58,6 +58,10 @@ class Library:
     uid: str = ""
     fsid: str = ""
     base: str = ""
+    # "cleanup": decisions move files into the source's cleanup folder; "preserve" (archive):
+    # nothing in the source is moved, removed or deleted - only a broken picture may be
+    # replaced by a verified intact copy (see paths.guard_write, actions.replace_file)
+    mode: str = "cleanup"
 
 
 LEGACY_CLEANUP_DIRNAMES = ("_Aufräumen",)

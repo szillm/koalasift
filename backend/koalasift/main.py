@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, models, cleanup_view, occ, organize, review_state, sources, suggest
 import functools
-from .catalog import get_catalog, public
+from .catalog import Row, get_catalog, public
 from .config import DEFAULT_PREFS, settings
 from .db import get_con, get_prefs, init_db, set_prefs, tx
 from .i18n import M, render, tr
@@ -204,7 +204,8 @@ def me():
         "user": (auth.load() or {}).get("username"), "version": VERSION, "layout": settings.layout,
         "nextcloud": settings.nextcloud,
         "libraries": [{"id": lib.sid, "name": lib.name, "prefix": lib.prefix, "kind": lib.kind,
-                       "online": sources.online(lib), "writable": lib.writable} for lib in settings.libraries],
+                       "online": sources.online(lib), "writable": lib.writable, "mode": lib.mode}
+                      for lib in settings.libraries],
         "dry_run": prefs["dry_run"], "first_write_ack": prefs["first_write_ack"],
         "show_soon": prefs["show_soon"],
         "cleanup_dirname": _cleanup_dirname(),
@@ -467,12 +468,27 @@ def job_control(body: dict = Body(...)):
 # ---------------------------------------------------------------- stats
 @app.get("/api/stats")
 def stats():
+    """Numbers for the overview. A part that fails (e.g. little memory) is left out
+    (None + "partial") instead of failing the whole page; it is logged."""
     con = get_con()
     cat = get_catalog()
     prefs = get_prefs(con)
-    groups = dupes.compute_groups(prefs["similar_threshold"], "all")
-    exact = [g for g in groups if g["kind"] == "exact"]
-    br = broken.list_broken("all")
+    partial = []
+    try:
+        groups = dupes.compute_groups(prefs["similar_threshold"], "all")
+        exact = [g for g in groups if g["kind"] == "exact"]
+        dup = {"groups": len(groups), "groups_exact": len(exact), "groups_similar": len(groups) - len(exact),
+               "savings": sum(g["savings"] for g in groups), "savings_exact": sum(g["savings"] for g in exact)}
+    except Exception:
+        log.exception("stats: duplicate groups failed")
+        partial.append("dupes")
+        dup = {"groups": None, "groups_exact": None, "groups_similar": None, "savings": None, "savings_exact": None}
+    try:
+        br_counts = broken.list_broken("all")["counts"]
+    except Exception:
+        log.exception("stats: broken list failed")
+        partial.append("broken")
+        br_counts = None
     moved = con.execute(
         "SELECT COUNT(*), COALESCE(SUM(json_extract(extra,'$.size')),0) FROM st.actions "
         "WHERE kind='move' AND status IN ('done','purged')").fetchone()
@@ -484,14 +500,13 @@ def stats():
         "images": len(cat.files),
         "bytes": sum(f["size"] for f in cat.files.values()),
         "indexed_total": total_idx,
-        "broken": br["counts"],
+        "broken": br_counts,
         "broken_count_suspect": prefs["broken_count_suspect"],
-        "groups": len(groups), "groups_exact": len(exact), "groups_similar": len(groups) - len(exact),
-        "savings": sum(g["savings"] for g in groups),
-        "savings_exact": sum(g["savings"] for g in exact),
+        **dup,
         "removed": moved[0], "removed_bytes": moved[1], "replaced": replaced,
         "occ_pending": len(occ.pending()["paths"]),
         "dry_run": prefs["dry_run"],
+        "partial": partial,
     }
 
 
@@ -929,7 +944,7 @@ def dupes_rule_apply(body: dict = Body(...)):
     t = int(body.get("threshold", get_prefs()["similar_threshold"]))
     keep, rm = norm_rel(body.get("keep_folder", "")), norm_rel(body.get("remove_folder", ""))
     pv = dupes.rule_preview(t, body.get("mode", "all"), keep, rm)
-    ids = [f["id"] for f in pv["remove"]]
+    ids = [f["id"] for f in pv["remove"]] + pv["preserved"]   # archive files are refused, marked "Skip"
     if not ids:
         raise HTTPException(400, tr("main.rule_no_files"))
     return actions.remove_files(ids, M("main.reason_bulk_rule", keep=keep, remove=rm),
@@ -940,6 +955,106 @@ def dupes_rule_apply(body: dict = Body(...)):
 @app.get("/api/cleanup")
 def cleanup_list():
     return {"items": actions.list_cleanup()}
+
+
+# ---------------------------------------------------------------- curated library
+def _lib_call(fn, *a, **kw):
+    from . import library
+    try:
+        return fn(*a, **kw)
+    except library.LibraryError as e:
+        raise HTTPException(400, tr_marker(str(e)))
+
+
+def tr_marker(s: str) -> str:
+    from .i18n import render
+    return render(s)
+
+
+@app.get("/api/library")
+def library_status():
+    from . import library
+    return library.status()
+
+
+@app.put("/api/library")
+def library_save(body: dict = Body(...)):
+    from . import library
+    return _lib_call(library.save, body)
+
+
+@app.delete("/api/library")
+def library_forget():
+    """Forget the library target and its records; the copied files stay where they are."""
+    from . import library
+    library.forget()
+    return {"ok": True}
+
+
+@app.get("/api/library/selection")
+def library_selection(decision: str = "", reason: str = "", offset: int = 0, limit: int = 200):
+    from . import library
+    sel = _lib_call(library.selection)
+    items = [i for i in sel["items"] if (not decision or i["decision"] == decision)
+             and (not reason or i["reason"] == reason or (reason == "confirm" and i["confirm"]))]
+    return {"counts": sel["counts"], "reasons": sel["reasons"], "archives": sel["archives"], "total": len(items),
+            "items": items[offset:offset + max(1, min(limit, 1000))]}
+
+
+@app.post("/api/library/plan")
+def library_plan():
+    from . import library
+    p = _lib_call(library.plan)
+    return {k: v for k, v in p.items() if k not in ("new",)} | {"new": p["new"][:200]}
+
+
+@app.post("/api/library/sync")
+def library_sync(body: dict = Body(default={})):
+    from . import library
+    dry = _dry(body)
+    if not dry:
+        _write_guard(dry)
+    r = _lib_call(library.sync, dry)
+    if dry:
+        r["plan"]["new"] = r["plan"]["new"][:200]
+    return r
+
+
+@app.get("/api/library/missing")
+def library_missing():
+    from . import library
+    return {"items": library.missing()}
+
+
+@app.post("/api/library/restore")
+def library_restore(body: dict = Body(...)):
+    from . import library
+    dry = _dry(body)
+    if not dry:
+        _write_guard(dry)
+    ids = [int(i) for i in body.get("ids") or []]
+    if not ids:
+        raise HTTPException(400, tr("library.nothing_selected"))
+    return _lib_call(library.sync, dry, only_restore=ids)
+
+
+@app.get("/api/library/originals")
+def library_originals(rel: str):
+    from . import library
+    return _lib_call(library.originals, rel)
+
+
+@app.get("/api/file/{fid}/library")
+def file_library(fid: int):
+    from . import library
+    r = _file_row(fid)
+    return {"copy": library.copy_of(r["sha256"]) if r["sha256"] else None}
+
+
+@app.get("/api/cleanup/replaced")
+def cleanup_replaced():
+    """Archive sources: broken originals kept in the data folder after a replace (undo = restore)."""
+    return {"items": actions.list_archive_backups()}
 
 
 @app.get("/api/cleanup/items")
@@ -1168,8 +1283,9 @@ def _event_rows(con) -> list[dict]:
 def events_status():
     con = get_con()
     r = con.execute("SELECT COUNT(*) n, MAX(built_at) at FROM events").fetchone()
-    undated = sum(1 for s, ids in get_catalog().by_sha.items()
-                  if not get_catalog().files[ids[0]].get("taken_at"))
+    cat = get_catalog()        # one snapshot: the catalog may be reloaded meanwhile
+    undated = sum(1 for s, ids in cat.by_sha.items()
+                  if ids[0] in cat.files and not cat.files[ids[0]].get("taken_at"))
     # same count as the list: events that still have members in the current selection
     return {"built": r["at"] is not None, "built_at": r["at"], "events": len(_event_rows(con)),
             "geonames": geo.present(), "geonames_url": geo.URL, "clip": classify.models_present(),
@@ -1196,9 +1312,11 @@ def events_geonames():
 @filtered("items")
 def events_list():
     items = _event_rows(get_con())
+    cat = get_catalog()
     for e in items:
         e.pop("_shas")
-        e["path"] = get_catalog().files[e["cover_id"]]["path"]      # for the source filter
+        f = cat.files.get(e["cover_id"])
+        e["path"] = f["path"] if f else ""      # for the source filter
     return {"items": items, "total": len(items)}
 
 
@@ -1388,12 +1506,14 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
 
 # ---------------------------------------------------------------- review mode
 @app.get("/api/review")
-@filtered("items")
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
-                sub: str = "", unreviewed: bool = False, sort: str = "date"):
+                sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
+                limit: int | None = None):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
-    'reviewed' flag and not in one of the two review basket columns)."""
+    'reviewed' flag and not in one of the two review basket columns).
+    offset/limit: one page of the (sorted) list - large libraries are loaded page by page
+    (limit=0: only the numbers). The source filter (top bar) is applied before counting."""
     con = get_con()
     cat_ = get_catalog()
     folder = norm_rel(folder) if folder else ""
@@ -1404,7 +1524,7 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             ids = {i["id"]: i for i in r["whatsapp"] if not sub or i["sub"] == sub}
         else:
             ids = {i["id"]: i for i in r["items"] if i["category"] == cat or cat == "any"}
-        items = [{**cat_.files[i], "_s": ids[i]} for i in ids]
+        items = [Row({**cat_.files[i], "_s": ids[i]}) for i in ids]
     else:
         items = [f for f in cat_.files.values()
                  if (not folder or f["folder"] == folder or (recursive and f["folder"].startswith(folder + "/")))
@@ -1426,8 +1546,20 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
         items.sort(key=lambda f: (order.get(f["_s"]["sub"], 9), -(f["_s"].get("score") or 0), f["path"]))
     else:
         items.sort(key=lambda f: (f.get("taken_at") or "", f["path"]), reverse=True)
+    offset = max(0, offset)
+    end = len(items) if limit is None else offset + max(0, limit)
+    page = items[offset:end]
+    # series (film strip) over the neighbours of the page, so a series that starts before
+    # the page keeps its numbers; series ids stay unique across pages (first index)
+    lo = offset
+    while lo > 0 and _related(items[lo - 1], items[lo]):
+        lo -= 1
+    hi = min(len(items), end)
+    while 0 < hi < len(items) and _related(items[hi - 1], items[hi]):
+        hi += 1
+    series = _series(items, lo, hi)
     out = []
-    for f in items:
+    for k, f in enumerate(page, start=offset):
         d = public(f)
         d["reviewed"] = seen(f)
         d["bin"] = binned.get(f["path"])
@@ -1435,9 +1567,10 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             s_ = f["_s"]
             d.update(category=s_.get("category"), score=s_.get("score"), reasons=s_.get("reasons", []),
                      sub=s_.get("sub"), wa_reasons=s_.get("wa_reasons"))
+        if k in series:
+            d.update(series[k])
         out.append(d)
-    _mark_series(items, out)
-    return {"items": out, "total": len(out), "total_unfiltered": total_all,
+    return {"items": out, "total": len(items), "offset": offset, "total_unfiltered": total_all,
             "reviewed": sum(1 for f in items if seen(f))}
 
 
@@ -1460,17 +1593,21 @@ def _related(a: dict, b: dict, max_gap: float = 10, max_dist: int = 8) -> bool:
     return False
 
 
-def _mark_series(items: list, out: list) -> None:
-    """Film strip: consecutive related images get series id, size and position."""
-    start, sid = 0, 0
-    for i in range(1, len(items) + 1):
-        if i < len(items) and _related(items[i - 1], items[i]):
+def _series(items: list, lo: int = 0, hi: int | None = None) -> dict[int, dict]:
+    """Film strip: consecutive related images (items[lo:hi], lo/hi at series borders) get a
+    series id (index of its first image + 1), size and position."""
+    hi = len(items) if hi is None else hi
+    out: dict[int, dict] = {}
+    start = lo
+    for i in range(lo + 1, hi + 1):
+        if i < hi and _related(items[i - 1], items[i]):
             continue
         if i - start >= 2:
-            sid += 1
             for k in range(start, i):
-                out[k].update(series=sid, series_n=i - start, series_pos=k - start + 1)
+                out[k] = {"series": start + 1, "series_n": i - start, "series_pos": k - start + 1}
         start = i
+    return out
+
 
 
 # ---------------------------------------------------------------- review basket
@@ -1607,7 +1744,7 @@ def _person_rows(con) -> dict[int, dict]:
 
 def _person_public(p: dict) -> dict:
     by_sha = get_catalog().by_sha       # images = files in the selection (copies count, like in the views)
-    return {"id": p["id"], "name": p["name"], "mark": p["mark"], "faces": p["faces"],
+    return {"id": p["id"], "name": p["name"], "mark": p["mark"], "faces": p["faces"], "main": bool(p.get("main")),
             "images": sum(len(by_sha.get(s, ())) for s in p["images"]), "cover_face": p["cover_face"]}
 
 
@@ -1668,6 +1805,8 @@ def person_update(pid: int, body: dict = Body(...)):
             if body["mark"] not in MARKS:
                 raise HTTPException(400, "mark")
             con.execute("UPDATE st.persons SET mark=? WHERE id=?", (body["mark"], pid))
+        if "main" in body:          # main person (curated library: folder for pictures with several persons)
+            con.execute("UPDATE st.persons SET main=? WHERE id=?", (1 if body["main"] else 0, pid))
         if "cover" in body:
             r = con.execute("SELECT sha, idx FROM faces WHERE id=?", (int(body["cover"]),)).fetchone()
             if r:

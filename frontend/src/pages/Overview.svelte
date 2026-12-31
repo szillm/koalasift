@@ -9,13 +9,17 @@
 
   let s = $state(null)
   let err = $state('')
-  const brokenTotal = $derived(s ? s.broken.with + (s.broken.unsure || 0) + s.broken.without + (s.broken_count_suspect ? s.broken.suspect || 0 : 0) : 0)
+  // the page shows its frame at once; numbers follow ("…" while loading, "–" if a part is unavailable)
+  const br = $derived(s?.broken || null)
+  const brokenTotal = $derived(br ? br.with + (br.unsure || 0) + br.without + (s.broken_count_suspect ? br.suspect || 0 : 0) : null)
+  const n = (v) => (v == null ? (s ? '–' : '…') : num(v))
+  const b = (v) => (v == null ? (s ? '–' : '…') : bytes(v))
   let flow = $state(null)
   let accessN = $state(0)
   $effect(() => {
     app.dataVersion
     api.get('/api/access').then((r) => (accessN = r.total)).catch(() => {})
-    api.get('/api/stats').then((r) => { s = r; app.stats = r }).catch((e) => (err = e.message))
+    api.get('/api/stats').then((r) => { s = r; app.stats = r; err = '' }).catch((e) => (err = e.message))
     api.get('/api/flow').then((r) => (flow = r)).catch(() => {})
   })
   const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0)
@@ -25,23 +29,23 @@
   <div class="page-head">
     <div><h1>{t('dash.title')}</h1><div class="sub">{t('dash.sub')}</div></div>
   </div>
-  {#if err}<div class="card">{err}</div>{/if}
-  {#if s}
-    {#if s.occ_pending}
+  {#if err}<div class="card" data-testid="dash-error">{t('dash.error', { error: err })}</div>{/if}
+  {#if s?.partial?.length}<div class="card" data-testid="dash-partial">{t('dash.partial')}</div>{/if}
+  {#if s?.occ_pending}
       <a class="card occ" href="#/cleanup"><Icon name="warn" /> {t('dash.occ_pending')} <b>{t('dash.occ_link')}</b></a>
-    {/if}
+  {/if}
     {#if accessN}
       <a class="card occ" href="#/folders" data-testid="dash-access"><Icon name="warn" /> {t('dash.access', { n: num(accessN) })} <b>{t('dash.access_link')}</b></a>
     {/if}
     <section class="flow" data-testid="flow" aria-label={t('flow.title')}>
       <a class="step" href="#/folders" data-testid="flow-scan">
         <div class="no">1</div><div class="name">{t('flow.scan')}</div>
-        <div class="hint">{s.images ? t('flow.scan_n', { n: num(s.images) }) : t('flow.scan_none')}</div>
+        <div class="hint">{!s ? '…' : s.images ? t('flow.scan_n', { n: num(s.images) }) : t('flow.scan_none')}</div>
       </a>
       <span class="arrow" aria-hidden="true">→</span>
       <a class="step" href="#/broken" data-testid="flow-check">
         <div class="no">2</div><div class="name">{t('flow.check')}</div>
-        <div class="hint">{t('flow.check_n', { b: num(brokenTotal), d: num(s.groups) })}</div>
+        <div class="hint">{t('flow.check_n', { b: n(brokenTotal), d: n(s?.groups) })}</div>
         {#if flow}<div class="hint">{t('flow.check_n2', { s: num(flow.suggestions ?? 0), p: num(flow.persons) })}</div>{/if}
       </a>
       <span class="arrow" aria-hidden="true">→</span>
@@ -65,19 +69,19 @@
       </a>
     </section>
     <div class="kpis">
-      <a class="kpi" href="#/folders"><div class="label">{t('dash.images')}</div><div class="value">{num(s.images)}</div><div class="hint">{bytes(s.bytes)}</div></a>
+      <a class="kpi" href="#/folders"><div class="label">{t('dash.images')}</div><div class="value">{n(s?.images)}</div><div class="hint">{b(s?.bytes)}</div></a>
       <a class="kpi" href="#/broken"><div class="label">{t('dash.broken')}</div>
-        <div class="value" class:red={brokenTotal > 0} data-testid="kpi-broken">{num(brokenTotal)}</div>
-        <div class="hint">{t('dash.broken_sub', { with: num(s.broken.with), unsure: num(s.broken.unsure || 0), without: num(s.broken.without) })}
-          {#if s.broken.suspect && !s.broken_count_suspect} · {t('dash.suspect', { n: num(s.broken.suspect) })}{/if}</div></a>
-      <a class="kpi" href="#/dupes"><div class="label">{t('dash.groups')}</div><div class="value">{num(s.groups)}</div>
-        <div class="hint">{t('dash.groups_sub', { exact: num(s.groups_exact), similar: num(s.groups_similar) })}</div></a>
-      <a class="kpi" href="#/dupes"><div class="label">{t('dash.savings')}</div><div class="value">{bytes(s.savings)}</div>
-        <div class="hint">{t('dash.savings_sub', { exact: bytes(s.savings_exact) })}</div></a>
-      <a class="kpi" href="#/log"><div class="label">{t('dash.removed')}</div><div class="value green">{bytes(s.removed_bytes)}</div>
-        <div class="hint">{t('dash.removed_sub', { n: num(s.removed), r: num(s.replaced) })}</div></a>
+        <div class="value" class:red={brokenTotal > 0} data-testid="kpi-broken">{n(brokenTotal)}</div>
+        {#if br}<div class="hint">{t('dash.broken_sub', { with: num(br.with), unsure: num(br.unsure || 0), without: num(br.without) })}
+          {#if br.suspect && !s.broken_count_suspect} · {t('dash.suspect', { n: num(br.suspect) })}{/if}</div>{/if}</a>
+      <a class="kpi" href="#/dupes"><div class="label">{t('dash.groups')}</div><div class="value">{n(s?.groups)}</div>
+        {#if s?.groups != null}<div class="hint">{t('dash.groups_sub', { exact: num(s.groups_exact), similar: num(s.groups_similar) })}</div>{/if}</a>
+      <a class="kpi" href="#/dupes"><div class="label">{t('dash.savings')}</div><div class="value">{b(s?.savings)}</div>
+        {#if s?.savings != null}<div class="hint">{t('dash.savings_sub', { exact: bytes(s.savings_exact) })}</div>{/if}</a>
+      <a class="kpi" href="#/log"><div class="label">{t('dash.removed')}</div><div class="value green">{b(s?.removed_bytes)}</div>
+        {#if s}<div class="hint">{t('dash.removed_sub', { n: num(s.removed), r: num(s.replaced) })}</div>{/if}</a>
     </div>
-    {#if s.images === 0}
+    {#if s?.images === 0}
       <div class="card start">
         <h2>{t('dash.start_title')}</h2>
         <ol>
@@ -88,7 +92,6 @@
         <a class="btn primary" href="#/folders"><Icon name="folder" size={18} />{t('dash.to_folders')}</a>
       </div>
     {/if}
-  {/if}
 </div>
 
 <style>

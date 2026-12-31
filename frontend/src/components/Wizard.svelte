@@ -11,11 +11,13 @@
   import LangSwitch from './LangSwitch.svelte'
   import FolderBrowser from './FolderBrowser.svelte'
   import Term from './Term.svelte'
+  import SourceMode from './SourceMode.svelte'
 
   let { ondone } = $props()
   const STEPS = ['welcome', 'source', 'dryrun', 'flow']
   let step = $state(0)
-  let src = $state({ name: '', kind: 'folder', path: app.me?.suggested_source || '', nc_user: '', role: 'original', writable: true })
+  let src = $state({ name: '', kind: 'folder', path: app.me?.suggested_source || '', nc_user: '', role: 'original', writable: true,
+    mode: 'preserve' })   // new installations: the safer mode is preselected
   let browse = $state(false)
   let ncUsers = $state([])
   let added = $state(null)
@@ -111,8 +113,10 @@
         <label class="row"><input type="radio" bind:group={src.role} value="backup" />{t('common.role.backup')}</label>
         <div class="small muted ind">{t('roles.backup_short')}</div>
       </div>
+      <SourceMode bind:value={src.mode} testid="wizard-mode" />
       <label class="row"><input type="checkbox" bind:checked={src.writable} />{t('sources.writable')}</label>
-      <div class="small muted">{t('wizard.writable_hint', { dir: app.me?.cleanup_dirname || '_KoalaSift-Cleanup' })}</div>
+      <div class="small muted">{src.mode === 'preserve' ? t('preserve.writable_hint')
+        : t('wizard.writable_hint', { dir: app.me?.cleanup_dirname || '_KoalaSift-Cleanup' })}</div>
       {#if err}<div class="small err" data-testid="wizard-error">{err}</div>{/if}
       <div class="end">
         <button class="btn" onclick={() => (step = 0)}>{t('common.prev')}</button>

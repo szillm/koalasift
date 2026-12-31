@@ -6,7 +6,7 @@ Deutsch: [README.de.md](README.de.md)
 
 *Self-hosted cleanup tool for large photo collections: find broken images, duplicates and clutter, and clean them up safely. Runs locally in Docker, no cloud services.*
 
-**Version 0.10.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
+**Version 0.11.0 – beta.** Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ![A broken image next to its intact copy](docs/screenshots/compare.png)
 
@@ -73,7 +73,7 @@ docker run -d --name koalasift -p 8765:8765 \
 
 Then open `http://<IP>:8765` and continue with [First steps](#first-steps).
 
-The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.10.0` instead of `latest` if you want to update deliberately.
+The image is available for `linux/amd64` and `linux/arm64`. Use a fixed version such as `ghcr.io/szillm/koalasift:0.11.0` instead of `latest` if you want to update deliberately.
 
 ## Docker Compose
 
@@ -168,6 +168,9 @@ All variables, including rarely needed ones: [docs/install.md#all-settings](docs
 - **NAS:** Synology `/volume1/photo`, Unraid `/mnt/user/Photos` – see [docs/install.md](docs/install.md#nas-systems).
 - **Read-only:** mount with `:ro` and switch off write permission for the source. KoalaSift then only analyses it.
 - **Offline:** if a drive is unplugged, its source is shown as **Offline**. Index and decisions are kept, actions are locked, scans skip it. When it comes back – even under another mount path – KoalaSift recognises it by a small `.koalasift-id` file (writable folder sources) or by the file system id.
+- **Mode "Preserve archive":** per source you choose **Clean up** (removed pictures move into the cleanup folder) or **Preserve archive**. In an archive nothing is ever moved, removed or deleted – suitable for a raw archive or an external drive. Duplicates, broken and weak pictures are only marked as **Skip**; the only change allowed is replacing a broken picture with a verified intact copy (the original bytes are kept in the data folder, undoable). No cleanup folder and no `.koalasift-id` file is created there. New installations preselect this mode in the setup assistant; existing sources stay on **Clean up**. It is the basis of the *curated library*.
+- **Curated library:** a folder of its own (also on another drive) that gets **real, verified copies** of the pictures worth keeping from the archive sources, in a new folder structure (e.g. `{year}/{date} {event}`, `{person}/…`; names safe for NTFS/exFAT and TVs, ` - ` instead of ` · `). Duplicates, broken pictures, pictures marked *Skip* and sure suggestions (memes, screenshots) are left out; unsure suggestions are listed to confirm. A **preview** shows number, size, free space and the structure before anything is written. Syncing again only adds what is new (by checksum, also from further sources), never overwrites copies changed in the library and does not bring back copies deleted there (**Restore missing** with a list first). If an original is replaced later, the unchanged copy is updated and the old one moves into the library's cleanup folder. Videos, Live Photo videos and `.xmp`/`.aae` files are copied along; sources are never written.
+- **Video duplicates:** besides identical files (same checksum) KoalaSift finds *same content* videos – re-encoded, scaled, rotated or letterboxed copies with other dates and names (typical WhatsApp forwards) – by frame fingerprints at 10/30/50/70/90 % of the runtime. A side-by-side comparison shows folder, name, date, duration, resolution, codec and bitrate with playable previews; the suggestion keeps the highest resolution/bitrate, on a tie the oldest.
 - **Cleanup folder:** each source has its own `_KoalaSift-Cleanup` folder on the same drive, so removing is a fast rename. Replacing a broken image with a copy from another drive copies the file; the broken original goes into the cleanup folder of its own source.
 
 ## Nextcloud

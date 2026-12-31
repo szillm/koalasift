@@ -21,6 +21,7 @@
 
   let occ = $state(null)
   let dirs = $state([])
+  let kept = $state([])     // archive sources: originals kept in the data folder after a replace
   let data = $state(null)
   let folders = $state([])
   let folder = $state('')
@@ -47,6 +48,7 @@
     app.dataVersion
     api.get('/api/occ').then((r) => (occ = r))
     api.get('/api/cleanup').then((r) => (dirs = r.items))
+    api.get('/api/cleanup/replaced').then((r) => (kept = r.items)).catch(() => {})
     const q = qs
     api.get('/api/cleanup/items?' + q).then((r) => {
       if (q !== qs) return
@@ -67,6 +69,15 @@
   async function occDone() { await api.post('/api/occ/clear'); bump() }
   async function occRun() {
     try { sshResult = (await api.post('/api/occ/run')).results; bump() } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+
+  async function restoreOriginal(k) {
+    if (!(await confirmDialog(t('cleanup.archive_restore'), t('cleanup.archive_confirm', { path: srcLabel(k.path) }),
+      { okLabel: t('cleanup.archive_restore'), danger: true }))) return
+    try { await api.post(`/api/actions/${k.action_id}/undo`, {}) }
+    catch (e) { toast(e.message, { kind: 'error' }); return }
+    toast(t('cleanup.archive_restored'), { kind: 'success' })
+    bump()
   }
 
   async function restore(list) {
@@ -195,6 +206,27 @@
         {/snippet}
       </JustifiedGrid>
     </div>
+  {/if}
+
+  {#if kept.length}
+  <section class="card block" data-testid="archive-backups">
+    <h2>{t('cleanup.archive_title', { n: num(kept.length) })}</h2>
+    <p class="muted small">{t('cleanup.archive_hint')}</p>
+    <table class="table">
+      <thead><tr><th>{t('cleanup.archive_file')}</th><th>{t('cleanup.archive_copy')}</th><th>{t('common.size')}</th><th></th></tr></thead>
+      <tbody>
+        {#each kept as k}
+          <tr data-testid="archive-backup">
+            <td><div class="path">{srcLabel(k.path)}</div><div class="small muted">{tsToDateTime(k.ts)} · {k.reason}</div></td>
+            <td><div class="path small">{srcLabel(k.copy_from || '')}</div></td>
+            <td>{bytes(k.bytes)}</td>
+            <td><button class="btn small" disabled={!k.present} title={!k.present ? t('cleanup.archive_missing') : ''}
+              onclick={() => restoreOriginal(k)} data-testid="archive-restore"><Icon name="undo" size={16} />{t('cleanup.archive_restore')}</button></td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </section>
   {/if}
 
   {#if app.me?.nextcloud}

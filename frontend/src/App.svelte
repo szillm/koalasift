@@ -32,13 +32,14 @@
   import Basket from './pages/Basket.svelte'
   import Kept from './pages/Kept.svelte'
   import Reviewed from './pages/Reviewed.svelte'
+  import Library from './pages/Library.svelte'
   import Wizard from './components/Wizard.svelte'
 
   const pages = {
     overview: Overview, folders: Folders, folder: FolderView, broken: Broken, dupes: Dupes,
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
-    events: Events, albums: Albums, structure: Structure, videos: Videos,
+    events: Events, albums: Albums, structure: Structure, videos: Videos, library: Library,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped

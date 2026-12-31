@@ -6,6 +6,67 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.11.0] – 2026-12-31
+
+### Added
+- **Source mode "Preserve archive":** per source you choose **Clean up** (as before) or
+  **Preserve archive**. In an archive nothing is moved, removed, renamed or permanently deleted –
+  also not through bulk rules, the review basket or the folder structure; duplicates, broken and
+  weak pictures are only marked as **Skip**. Replacing a broken picture with a verified intact copy
+  stays possible (journal, undo; the original bytes are kept in the data folder and listed on the
+  **Cleanup** page with **Restore original**). No cleanup folder and no `.koalasift-id` file is
+  created in an archive. The setup assistant of new installations preselects this mode; existing
+  sources stay on **Clean up**.
+- **Curated library:** a target folder of its own (also on another drive) gets real copies of
+  the pictures worth keeping from the archive sources, in a new folder structure (templates such as
+  `{year}/{date} {event}` or `{person}/{year}/…`, or your own template; names safe for NTFS, exFAT
+  and TVs, ` - ` instead of ` · `). The selection leaves out pictures marked *Skip*, broken
+  pictures, weaker copies of duplicates and suggestions with a high score; unsure suggestions are
+  listed to confirm; unreviewed pictures are included. A preview shows number, size, free space
+  and the structure before anything is written. Copies are written to a temporary name, checked by
+  SHA-256 and keep their time stamps; source path and checksum are stored, so you can jump from a
+  copy to its originals and back. Syncing again only adds what is new (by checksum, also from
+  further sources), never overwrites copies changed in the library and does not bring back copies
+  deleted there (**Restore missing**, with a list first). When an original is replaced later, the
+  unchanged copy is updated and the old copy moves to the library's cleanup folder. Videos, Live
+  Photo videos and `.xmp`/`.aae` sidecars are copied along. A library inside a Nextcloud source is
+  excluded from scanning and only its folder is queued for `occ files:scan`.
+- **Main person:** a person can be marked as main person; pictures with several people go to
+  that person's folder in the library, otherwise to "Mehrere Personen" (never into several
+  folders).
+- **Same-content videos:** besides identical files, videos with the same content but another
+  file (re-encoded, scaled, rotated, letterboxed, other date and name – e.g. WhatsApp forwards)
+  are found by frame fingerprints at 10/30/50/70/90 % of the runtime (black borders cropped,
+  duration within ±1 s / 3 %). Groups are labelled *identical* or *same content*; the suggestion
+  keeps the highest resolution and bitrate, on a tie the oldest. Existing video fingerprints are
+  recomputed once after the update (in the next similarity step).
+- **Side-by-side comparison** for duplicate groups (videos and pictures): folder, name, date,
+  duration, resolution, size, codec and bitrate, playable previews, the same keys, basket and undo
+  as in review mode.
+
+### Changed
+- Large libraries (100,000+ pictures): review mode loads the pictures page by page instead of
+  all at once; the in-memory catalog needs about 40 % less memory; the replacement search result
+  per broken picture is cached; the overview shows its frame at once and still shows the other
+  numbers when a part fails.
+
+### Fixed
+- Renaming an old cleanup folder (`cleanup_migrate`) failed when folders for `occ files:scan`
+  were already queued under the new name.
+- The duplicates page could show an older, unfiltered list when the folder filter was changed
+  while a previous list was still loading.
+- A source added a moment before a listing could be missing from that listing (the worker now
+  reloads the sources when a job starts).
+
+## [0.10.1] – 2026-12-31
+
+### Fixed
+- Overview and "Broken images" could fail with an out-of-memory error once videos were scanned:
+  the replacement search compared a large broken video byte by byte and tried to allocate
+  gigabytes. Byte comparison now works in small chunks and skips files above 256 MB; broken
+  videos get no replacement search.
+- Event status and event list no longer fail when the index is reloaded at the same moment.
+
 ## [0.10.0] – 2026-12-31
 
 ### Added
@@ -86,6 +147,7 @@ First public release (beta).
   for pull requests, a trademark policy (TRADEMARKS.md), contributing guidelines, a code of
   conduct, a security policy and third-party notices (THIRD_PARTY_NOTICES.md).
 
+[0.10.1]: https://github.com/szillm/koalasift/releases/tag/v0.10.1
 [0.10.0]: https://github.com/szillm/koalasift/releases/tag/v0.10.0
 [0.9.0]: https://github.com/szillm/koalasift/releases/tag/v0.9.0
 [0.8.2]: https://github.com/szillm/koalasift/releases/tag/v0.8.2
