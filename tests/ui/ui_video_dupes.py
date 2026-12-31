@@ -31,7 +31,12 @@ def main():
         page.wait_for_selector('.filters input[type=text]')
         page.locator('.filters input[type=text]').fill(VD)
         page.locator('.filters input[type=text]').dispatch_event("change")
-        page.wait_for_timeout(1500)
+        try:                                   # the filtered list can take a moment on a busy test machine
+            page.wait_for_function("() => [...document.querySelectorAll('[data-testid=dupe-kind]')]"
+                                   ".some(e => e.textContent.includes('inhaltsgleich'))", timeout=20000)
+        except Exception:
+            pass
+        page.wait_for_timeout(500)
         kinds = page.locator('[data-testid="dupe-kind"]').all_inner_texts()
         check("video group labelled 'inhaltsgleich'", any("inhaltsgleich" in k for k in kinds), str(kinds))
         grp = page.locator('.group', has=page.locator('[data-testid="dupe-kind"]', has_text="inhaltsgleich")).first

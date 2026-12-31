@@ -33,13 +33,16 @@
   $effect(() => {
     if (threshold === null) api.get('/api/prefs').then((p) => (threshold = p.similar_threshold))
   })
+  let loadSeq = 0
   $effect(() => {
     app.dataVersion
     if (threshold === null) return
     const qs = new URLSearchParams({ mode, threshold, min_size: minSize, offset: page * PAGE, limit: PAGE })
     if (folder) qs.set('folder', folder)
     if (personFilter.id) qs.set('person', personFilter.id)
+    const seq = ++loadSeq                       // a slower earlier answer must not overwrite a newer one
     api.get('/api/dupes?' + qs).then((r) => {
+      if (seq !== loadSeq) return
       data = r
       const rs = {}
       for (const g of r.groups) rs[g.key] = g.ids.filter((i) => i !== g.keep && !g.protected?.includes(i))

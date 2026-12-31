@@ -24,9 +24,10 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from .catalog import Catalog, get_catalog, public, severity_of
+from .catalog import Catalog, cache_slot, get_catalog, public, severity_of
 from .config import settings
 from .db import get_con, get_prefs, i64_to_u64
+from .i18n import current as current_lang
 from .i18n import tr
 from .imaging import orient
 from .paths import abs_path
@@ -412,6 +413,11 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
     min_sim = float(get_prefs().get("replace_min_similarity", 0.9))
     items = []
     counts = {"with": 0, "unsure": 0, "without": 0, "suspect": 0, "accepted": 0}
+    best_cache = cache_slot("broken_best")
+    lang = current_lang()
+    cand_sig = tuple(get_con().execute("SELECT COUNT(*), TOTAL(sim) FROM cand_sim").fetchone())
+    if len(best_cache) > 50000:
+        best_cache.clear()
     for f in cat.files.values():
         sev = severity_of(f)
         if sev is None:
@@ -419,8 +425,12 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
         if folder and not (f["folder"] == folder or f["folder"].startswith(folder + "/")):
             continue
         accepted = (f["path"], f["sha256"]) in ok_flags
-        cands = candidates(cat, f["id"], limit=1, min_sim=min_sim, include_rejected=True)
-        best = cands[0] if cands else None
+        key = (f["id"], min_sim, lang, cand_sig)
+        if key not in best_cache:
+            # the best candidate only changes with the index (cache slot), the visual search or the threshold
+            cands = candidates(cat, f["id"], limit=1, min_sim=min_sim, include_rejected=True)
+            best_cache[key] = cands[0] if cands else None
+        best = best_cache[key]
         if accepted:
             k = "accepted"
         elif sev == "suspect":

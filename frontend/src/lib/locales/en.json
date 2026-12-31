@@ -968,5 +968,7 @@
   "preserve.why_apply": "The selected pictures come from sources set to “Preserve archive”: they are not moved and stay marked as “Skip”.",
   "preserve.kept_back": "{n} of the selected pictures come from sources set to “Preserve archive”: they are not moved and stay marked as “Skip”.",
   "done.preserved": "{n} pictures from archive sources marked as “Skip” (nothing moved)",
-  "term.source_mode": "Mode of a source: “Clean up” moves removed pictures into the cleanup folder of the source. “Preserve archive” never moves, removes or deletes anything there; pictures are only marked as include or skip (for the upcoming curated library)."
+  "term.source_mode": "Mode of a source: “Clean up” moves removed pictures into the cleanup folder of the source. “Preserve archive” never moves, removes or deletes anything there; pictures are only marked as include or skip (for the upcoming curated library).",
+  "dash.error": "The overview could not be loaded: {error}",
+  "dash.partial": "Some numbers are not available right now (see the server log); the rest is shown."
 }

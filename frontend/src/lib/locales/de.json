@@ -968,5 +968,7 @@
   "preserve.why_apply": "Die ausgewählten Bilder stammen aus Quellen mit „Archiv bewahren“: Sie werden nicht verschoben und bleiben als „Nicht übernehmen“ vermerkt.",
   "preserve.kept_back": "{n} der ausgewählten Bilder stammen aus Quellen mit „Archiv bewahren“: Sie werden nicht verschoben und bleiben als „Nicht übernehmen“ vermerkt.",
   "done.preserved": "{n} Bilder aus Archiv-Quellen als „Nicht übernehmen“ vermerkt (nichts verschoben)",
-  "term.source_mode": "Modus einer Quelle: „Aufräumen“ verschiebt aussortierte Bilder in den Aufräum-Ordner der Quelle. „Archiv bewahren“ verschiebt, entfernt und löscht dort nie etwas; Bilder werden nur als „Übernehmen“ oder „Nicht übernehmen“ vermerkt (für die kommende Auswahl-Bibliothek)."
+  "term.source_mode": "Modus einer Quelle: „Aufräumen“ verschiebt aussortierte Bilder in den Aufräum-Ordner der Quelle. „Archiv bewahren“ verschiebt, entfernt und löscht dort nie etwas; Bilder werden nur als „Übernehmen“ oder „Nicht übernehmen“ vermerkt (für die kommende Auswahl-Bibliothek).",
+  "dash.error": "Die Übersicht konnte nicht geladen werden: {error}",
+  "dash.partial": "Einige Zahlen sind gerade nicht verfügbar (siehe Protokoll des Servers); der Rest wird angezeigt."
 }

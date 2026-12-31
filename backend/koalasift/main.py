@@ -22,7 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, models, cleanup_view, occ, organize, review_state, sources, suggest
 import functools
-from .catalog import get_catalog, public
+from .catalog import Row, get_catalog, public
 from .config import DEFAULT_PREFS, settings
 from .db import get_con, get_prefs, init_db, set_prefs, tx
 from .i18n import M, render, tr
@@ -468,12 +468,27 @@ def job_control(body: dict = Body(...)):
 # ---------------------------------------------------------------- stats
 @app.get("/api/stats")
 def stats():
+    """Numbers for the overview. A part that fails (e.g. little memory) is left out
+    (None + "partial") instead of failing the whole page; it is logged."""
     con = get_con()
     cat = get_catalog()
     prefs = get_prefs(con)
-    groups = dupes.compute_groups(prefs["similar_threshold"], "all")
-    exact = [g for g in groups if g["kind"] == "exact"]
-    br = broken.list_broken("all")
+    partial = []
+    try:
+        groups = dupes.compute_groups(prefs["similar_threshold"], "all")
+        exact = [g for g in groups if g["kind"] == "exact"]
+        dup = {"groups": len(groups), "groups_exact": len(exact), "groups_similar": len(groups) - len(exact),
+               "savings": sum(g["savings"] for g in groups), "savings_exact": sum(g["savings"] for g in exact)}
+    except Exception:
+        log.exception("stats: duplicate groups failed")
+        partial.append("dupes")
+        dup = {"groups": None, "groups_exact": None, "groups_similar": None, "savings": None, "savings_exact": None}
+    try:
+        br_counts = broken.list_broken("all")["counts"]
+    except Exception:
+        log.exception("stats: broken list failed")
+        partial.append("broken")
+        br_counts = None
     moved = con.execute(
         "SELECT COUNT(*), COALESCE(SUM(json_extract(extra,'$.size')),0) FROM st.actions "
         "WHERE kind='move' AND status IN ('done','purged')").fetchone()
@@ -485,14 +500,13 @@ def stats():
         "images": len(cat.files),
         "bytes": sum(f["size"] for f in cat.files.values()),
         "indexed_total": total_idx,
-        "broken": br["counts"],
+        "broken": br_counts,
         "broken_count_suspect": prefs["broken_count_suspect"],
-        "groups": len(groups), "groups_exact": len(exact), "groups_similar": len(groups) - len(exact),
-        "savings": sum(g["savings"] for g in groups),
-        "savings_exact": sum(g["savings"] for g in exact),
+        **dup,
         "removed": moved[0], "removed_bytes": moved[1], "replaced": replaced,
         "occ_pending": len(occ.pending()["paths"]),
         "dry_run": prefs["dry_run"],
+        "partial": partial,
     }
 
 
@@ -1398,12 +1412,14 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
 
 # ---------------------------------------------------------------- review mode
 @app.get("/api/review")
-@filtered("items")
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
-                sub: str = "", unreviewed: bool = False, sort: str = "date"):
+                sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
+                limit: int | None = None):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
-    'reviewed' flag and not in one of the two review basket columns)."""
+    'reviewed' flag and not in one of the two review basket columns).
+    offset/limit: one page of the (sorted) list - large libraries are loaded page by page
+    (limit=0: only the numbers). The source filter (top bar) is applied before counting."""
     con = get_con()
     cat_ = get_catalog()
     folder = norm_rel(folder) if folder else ""
@@ -1414,7 +1430,7 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             ids = {i["id"]: i for i in r["whatsapp"] if not sub or i["sub"] == sub}
         else:
             ids = {i["id"]: i for i in r["items"] if i["category"] == cat or cat == "any"}
-        items = [{**cat_.files[i], "_s": ids[i]} for i in ids]
+        items = [Row({**cat_.files[i], "_s": ids[i]}) for i in ids]
     else:
         items = [f for f in cat_.files.values()
                  if (not folder or f["folder"] == folder or (recursive and f["folder"].startswith(folder + "/")))
@@ -1436,8 +1452,20 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
         items.sort(key=lambda f: (order.get(f["_s"]["sub"], 9), -(f["_s"].get("score") or 0), f["path"]))
     else:
         items.sort(key=lambda f: (f.get("taken_at") or "", f["path"]), reverse=True)
+    offset = max(0, offset)
+    end = len(items) if limit is None else offset + max(0, limit)
+    page = items[offset:end]
+    # series (film strip) over the neighbours of the page, so a series that starts before
+    # the page keeps its numbers; series ids stay unique across pages (first index)
+    lo = offset
+    while lo > 0 and _related(items[lo - 1], items[lo]):
+        lo -= 1
+    hi = min(len(items), end)
+    while 0 < hi < len(items) and _related(items[hi - 1], items[hi]):
+        hi += 1
+    series = _series(items, lo, hi)
     out = []
-    for f in items:
+    for k, f in enumerate(page, start=offset):
         d = public(f)
         d["reviewed"] = seen(f)
         d["bin"] = binned.get(f["path"])
@@ -1445,9 +1473,10 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
             s_ = f["_s"]
             d.update(category=s_.get("category"), score=s_.get("score"), reasons=s_.get("reasons", []),
                      sub=s_.get("sub"), wa_reasons=s_.get("wa_reasons"))
+        if k in series:
+            d.update(series[k])
         out.append(d)
-    _mark_series(items, out)
-    return {"items": out, "total": len(out), "total_unfiltered": total_all,
+    return {"items": out, "total": len(items), "offset": offset, "total_unfiltered": total_all,
             "reviewed": sum(1 for f in items if seen(f))}
 
 
@@ -1470,17 +1499,21 @@ def _related(a: dict, b: dict, max_gap: float = 10, max_dist: int = 8) -> bool:
     return False
 
 
-def _mark_series(items: list, out: list) -> None:
-    """Film strip: consecutive related images get series id, size and position."""
-    start, sid = 0, 0
-    for i in range(1, len(items) + 1):
-        if i < len(items) and _related(items[i - 1], items[i]):
+def _series(items: list, lo: int = 0, hi: int | None = None) -> dict[int, dict]:
+    """Film strip: consecutive related images (items[lo:hi], lo/hi at series borders) get a
+    series id (index of its first image + 1), size and position."""
+    hi = len(items) if hi is None else hi
+    out: dict[int, dict] = {}
+    start = lo
+    for i in range(lo + 1, hi + 1):
+        if i < hi and _related(items[i - 1], items[i]):
             continue
         if i - start >= 2:
-            sid += 1
             for k in range(start, i):
-                out[k].update(series=sid, series_n=i - start, series_pos=k - start + 1)
+                out[k] = {"series": start + 1, "series_n": i - start, "series_pos": k - start + 1}
         start = i
+    return out
+
 
 
 # ---------------------------------------------------------------- review basket
