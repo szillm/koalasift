@@ -17,6 +17,8 @@
   import Lightbox from '../components/Lightbox.svelte'
   import FolderBrowser from '../components/FolderBrowser.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
+  import NamingEditor from '../components/NamingEditor.svelte'
+  import Filmstrip from '../components/Filmstrip.svelte'
   import { countMedia, media, mediaOk } from '../lib/media.svelte.js'
   import { storeSet } from '../lib/storage.js'
 
@@ -150,6 +152,30 @@
     toast(t('albums.deleted', { name: album.name }), { kind: 'success' })
     go('albums')
   }
+  // ---- file names of the exported copies of this album (saved with the album)
+  let naming = $state(null)
+  let namingInfo = $state(null)
+  let lastNamingId = null
+  $effect(() => {
+    if (id && id !== lastNamingId) {
+      lastNamingId = id; naming = null
+      api.get(`/api/albums/${id}/naming`).then((r) => { namingInfo = r; naming = { ...r.naming } }).catch(() => {})
+    }
+  })
+  async function saveNaming() {
+    try {
+      namingInfo = await api.put(`/api/albums/${id}/naming`, { naming })
+      toast(t('naming.saved'), { kind: 'success' })
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+  async function newFolder() {
+    const ok = await confirmDialog(t('naming.new_folder'), t('naming.new_folder_confirm'), { okLabel: t('naming.new_folder') })
+    if (!ok) return
+    const r = await api.post(`/api/albums/${id}/export-folder`, {})
+    toast(t('naming.new_folder_done', { folder: r.folder }), { kind: 'success' })
+    namingInfo = await api.get(`/api/albums/${id}/naming`)
+  }
+
   async function takeOut(ids) {
     await api.post(`/api/albums/${id}/items`, { remove: ids })
     toast(t('albums.removed', { n: ids.length }), { kind: 'success' })
@@ -182,6 +208,7 @@
           <div class="sub" data-testid="album-n">{t('albums.n', { n: num(album.total) })}</div>
         </div>
         <MediaFilter counts={countMedia(album.items)} />
+        {#if album.items.length}<button class="btn primary" onclick={() => (open = 0)} data-testid="album-review"><Icon name="review" size={18} />{t('albums.review')}</button>{/if}
         <button class="btn danger" onclick={remove} data-testid="album-delete"><Icon name="close" size={18} />{t('albums.delete')}</button>
       </div>
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
@@ -241,8 +268,26 @@
       {/if}
     {/if}
   </div>
+  {#if album && naming}
+    <div class="page">
+      <section class="card namingcard" data-testid="album-naming">
+        <h2>{t('naming.title')}</h2>
+        <NamingEditor bind:value={naming} previewUrl={`/api/albums/${id}/naming/preview`} />
+        <div class="row">
+          <button class="btn primary" onclick={saveNaming} data-testid="naming-save">{t('common.save')}</button>
+          {#if namingInfo?.changed}
+            <span class="small" data-testid="naming-saved-changed">{t('naming.changed')}</span>
+            <button class="btn" onclick={newFolder} data-testid="naming-new-folder">{t('naming.new_folder')}</button>
+          {/if}
+          {#if namingInfo?.folder}<span class="small muted">{t('naming.folder', { folder: namingInfo.folder })}</span>{/if}
+        </div>
+      </section>
+    </div>
+  {/if}
   {#if album && open >= 0 && (manual ? album.items : shown)[open]}
-    <Lightbox items={manual ? album.items : shown} bind:index={open} onclose={() => (open = -1)} />
+    <Lightbox items={manual ? album.items : shown} bind:index={open} onclose={() => (open = -1)} albums>
+      {#snippet bottom()}<Filmstrip items={manual ? album.items : shown} index={open} onpick={(i) => (open = i)} />{/snippet}
+    </Lightbox>
   {/if}
 {:else}
   <div class="page" data-testid="albums-page">
@@ -303,9 +348,17 @@
             · {t('export.p_unchanged', { n: num(eplan.counts.unchanged) })}
             {#if eplan.counts.deleted || eplan.counts.modified} · {t('export.p_respected', { d: num(eplan.counts.deleted), m: num(eplan.counts.modified) })}{/if}</div>
           {#if !eplan.enough_space}<div class="err small">{t('export.no_space')}</div>{/if}
+          {#if eplan.counts.companions || eplan.counts.conflicts}<div class="small">
+            {#if eplan.counts.companions}<span data-testid="export-plan-companions">{t('export.p_companions', { n: num(eplan.counts.companions) })}</span>{/if}
+            {#if eplan.counts.conflicts} · <span data-testid="export-plan-conflicts">{t('export.p_conflicts', { n: num(eplan.counts.conflicts) })}</span>{/if}</div>{/if}
           <ul class="small" data-testid="export-plan-albums">
-            {#each eplan.albums as a}<li>{a.folder}/ – {t('export.p_album', { n: num(a.pictures), new: num(a.new) })}</li>{/each}
+            {#each eplan.albums as a}<li>{a.folder}/ – {t('export.p_album', { n: num(a.pictures), new: num(a.new) })}
+              {#if a.naming_changed}<span class="badge warn" data-testid="export-plan-naming-changed">{t('naming.changed_short')}</span>{/if}
+              {#if a.names.length}<ul class="mono" data-testid="export-plan-names">{#each a.names as nm}<li class:conflict={nm.conflict}>{nm.rel.split('/').pop()}{#if nm.conflict} <span class="badge warn">{t('naming.conflict')}</span>{/if}</li>{/each}</ul>{/if}
+            </li>{/each}
           </ul>
+          {#if eplan.tree?.length}<div class="small muted">{t('export.p_tree')}</div>
+            <ul class="small mono tree" data-testid="export-plan-tree">{#each eplan.tree as n}<li style={`padding-left:${(n.folder.split('/').length - 1) * 16}px`}>📁 {n.folder.split('/').pop()}/ <span class="muted">({num(n.n)})</span></li>{/each}</ul>{/if}
           {#if eplan.sample.length}<div class="small muted">{t('export.p_sample')}</div>
             <ul class="small mono" data-testid="export-plan-sample">{#each eplan.sample.slice(0, 8) as r}<li>{r}</li>{/each}</ul>{/if}
         </div>
@@ -327,6 +380,10 @@
   .new { gap: 8px; }
   .export { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 980px; }
   .export h2 { margin: 0; }
+  .namingcard { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 980px; }
+  .namingcard h2 { margin: 0; }
+  .tree { list-style: none; padding-left: 4px; }
+  .conflict { color: var(--warn, #c80); }
   .ecols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
   .col { display: flex; flex-direction: column; gap: 8px; }
   .check { gap: 8px; }

@@ -169,7 +169,12 @@ def run(page):
     # ---- album export
     page.goto(U.URL + "/#/albums")
     page.wait_for_selector('[data-testid="albums-export"]')
-    check("export: target shown", "albexport" in page.locator('[data-testid="export-path"]').inner_text())
+    try:                                     # the saved target arrives with its own request
+        page.wait_for_function("() => (document.querySelector('[data-testid=export-path]')?.textContent || '').includes('albexport')", timeout=5000)
+    except Exception:
+        pass
+    check("export: target shown", "albexport" in page.locator('[data-testid="export-path"]').inner_text(),
+          page.locator('[data-testid="export-path"]').inner_text())
     check("export: dry run note", page.locator('[data-testid="export-dry-note"]').is_visible())
     page.click('[data-testid="export-preview"]')
     page.wait_for_selector('[data-testid="export-plan"]', timeout=20000)

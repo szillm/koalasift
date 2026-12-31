@@ -319,5 +319,11 @@
   "export.not_writable": "In {path} kann nicht geschrieben werden: {error}",
   "export.not_set": "Noch kein Exportordner festgelegt.",
   "export.busy": "Ein Export läuft bereits.",
-  "export.reason": "Alben exportiert: {n} Dateien aus {a} Alben"
+  "export.reason": "Alben exportiert: {n} Dateien aus {a} Alben",
+  "naming.bad_preset": "Unbekannte Vorlage für Dateinamen.",
+  "naming.bad_value": "Ungültiger Wert für die Dateinamen: {key}.",
+  "naming.bad_token": "Unbekannter Platzhalter in der Vorlage: „{token}“.",
+  "naming.no_token": "Die eigene Vorlage braucht mindestens einen Platzhalter, z. B. {nr} oder {original}.",
+  "naming.no_folders": "Die Vorlage für Dateinamen darf keine Ordner enthalten (kein / oder \\).",
+  "export.no_album": "Album nicht gefunden."
 }

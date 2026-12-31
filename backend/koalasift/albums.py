@@ -48,8 +48,82 @@ def listing(con) -> list[dict]:
         cover = a["cover"] if a["cover"] in present else (present[0] if present else None)
         f = _file_of(cover) if cover else None
         out.append({"id": a["id"], "name": a["name"], "n": len(present), "missing": len(shas) - len(present),
-                    "created_at": a["created_at"], "cover": cover, "cover_thumb": f.get("thumb") if f else None})
+                    "created_at": a["created_at"], "cover": cover, "cover_thumb": f.get("thumb") if f else None,
+                    "keyslot": a["keyslot"] if "keyslot" in a.keys() else None})
     return out
+
+
+def set_keyslot(con, aid: int, slot) -> None:
+    """Shortcut 1-9 of an album in the album sidebar (freely assignable, each digit once)."""
+    slot = int(slot) if slot not in (None, "", 0, "0") else None
+    if slot is not None and not 1 <= slot <= 9:
+        raise ValueError("keyslot")
+    with tx(con):
+        if slot is not None:
+            con.execute("UPDATE st.albums SET keyslot=NULL WHERE keyslot=?", (slot,))
+        con.execute("UPDATE st.albums SET keyslot=? WHERE id=?", (slot, aid))
+
+
+def skipped_paths(con) -> set[str]:
+    """Pictures the user sorted out (column "Aussortieren" of the basket): they do not go into
+    albums (safer: an album should only hold what is kept)."""
+    return {p for (p,) in con.execute("SELECT path FROM st.review_bin WHERE bin='remove'")}
+
+
+def kept_paths(con) -> set[str]:
+    """Kept / included pictures ("Keep" mark or the keep column of the basket)."""
+    k = {p for (p,) in con.execute("SELECT path FROM st.file_flags WHERE flag='keep'")}
+    return k | {p for (p,) in con.execute("SELECT path FROM st.review_bin WHERE bin='keep'")}
+
+
+def proposals(con, limit: int = 8) -> list[dict]:
+    """Suggested albums from events, places and named persons that are not an album yet. Only
+    suggestions: an album is created when the user confirms one or drops pictures on it."""
+    from . import events
+    from .library import _persons
+    have = {r[0].strip().lower() for r in con.execute("SELECT name FROM st.albums")}
+    titles = events.titles(con)
+    out: list[dict] = []
+    evs = [events.public(dict(r), titles) for r in con.execute("SELECT * FROM events")]
+    n_of = {r[0]: r[1] for r in con.execute("SELECT event_id, COUNT(*) FROM event_files GROUP BY event_id")}
+    evs = [e for e in evs if n_of.get(e["id"], 0) >= 3]
+    evs.sort(key=lambda e: e.get("start") or "", reverse=True)     # newest first (ISO time stamps)
+    for e in evs:
+        name = e.get("title") or e.get("folder_name") or ""
+        if name and name.strip().lower() not in have:
+            out.append({"kind": "event", "key": str(e["id"]), "name": name, "n": n_of.get(e["id"], 0), "cover": e.get("cover")})
+        if sum(1 for x in out if x["kind"] == "event") >= limit:
+            break
+    places: dict[str, int] = {}
+    for e in evs:
+        if e.get("place"):
+            places[e["place"]] = places.get(e["place"], 0) + n_of.get(e["id"], 0)
+    for pl, n in sorted(places.items(), key=lambda x: -x[1])[:limit]:
+        if pl.strip().lower() not in have:
+            out.append({"kind": "place", "key": pl, "name": pl, "n": n, "cover": None})
+    by_sha, rows = _persons(con)
+    cnt: dict[int, int] = {}
+    for sha, pids in by_sha.items():
+        for pid in pids:
+            cnt[pid] = cnt.get(pid, 0) + 1
+    for pid, n in sorted(cnt.items(), key=lambda x: -x[1])[:limit]:
+        nm = (rows.get(pid) or {}).get("name")
+        if nm and nm.strip().lower() not in have and n >= 2:
+            out.append({"kind": "person", "key": str(pid), "name": nm, "n": n, "cover": None})
+    return out
+
+
+def proposal_shas(con, kind: str, key: str) -> list[str]:
+    if kind == "event":
+        return [r[0] for r in con.execute("SELECT sha FROM event_files WHERE event_id=?", (int(key),))]
+    if kind == "place":
+        return [r[0] for r in con.execute("SELECT DISTINCT ef.sha FROM event_files ef JOIN events e ON e.id = ef.event_id "
+                                         "WHERE e.place = ?", (key,))]
+    if kind == "person":
+        from .library import _persons
+        by_sha, _ = _persons(con)
+        return [s for s, pids in by_sha.items() if int(key) in pids]
+    raise ValueError("kind")
 
 
 def item_info(con) -> tuple[dict[str, dict], dict[str, list[dict]]]:

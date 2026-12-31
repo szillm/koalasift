@@ -18,6 +18,9 @@
   import AlbumPick from '../components/AlbumPick.svelte'
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import AlbumPanel from '../components/AlbumPanel.svelte'
+  import { storeSet } from '../lib/storage.js'
+  import { albumsTick, dragEvent, dragIds } from '../lib/albums.svelte.js'
 
   const id = $derived(route.params.id ? Number(route.params.id) : null)
   let status = $state(null)
@@ -73,15 +76,43 @@
       app.dataVersion++
     } catch (e) { toast(e.message, { kind: 'error' }) }
   }
-  async function makeAlbum() {
+  // "nur übernommene" (default) or all pictures of the event; sorted-out ones never go into albums
+  let keptOnly = $state((() => { try { return localStorage.getItem('ks-event-kept') !== '0' } catch { return true } })())
+  $effect(() => { storeSet('ks-event-kept', keptOnly ? '1' : '0') })
+  const shownItems = $derived(ev ? (keptOnly ? ev.items.filter((f) => f.kept) : ev.items) : [])
+  function tileDrag(e, f) { dragIds(e, selected.has(f.id) ? [...selected] : [f.id]) }
+  // "Als Album anlegen": name from the event, can be changed before it is created
+  let albumFor = $state(null)
+  let albumName = $state('')
+  function askAlbum(e) { albumFor = e.id; albumName = e.title || '' }
+  async function createAlbum() {
+    const name = albumName.trim()
+    if (!name) return
     try {
-      const r = await api.post('/api/albums', { name: ev.title, event_id: ev.id })
-      toast(t('albums.created', { name: ev.title }), { kind: 'success', action: { label: t('albums.open'), run: () => go('albums', { id: r.id }) } })
-      app.dataVersion++
-    } catch (e) { toast(e.message, { kind: 'error' }) }
+      const r = await api.post('/api/albums/proposal', { kind: 'event', key: String(albumFor), name })
+      const left = r.skipped_ids?.length ? ' ' + t('sidebar.skipped_left', { n: num(r.skipped_ids.length) }) : ''
+      toast(t('organize.album_created', { name, n: num(r.n) }) + left, { kind: 'success', action: { label: t('albums.open'), run: () => go('albums', { id: r.id }) } })
+      albumFor = null
+      albumsTick.v++
+    } catch (err) { toast(err.message, { kind: 'error' }) }
   }
+
+
   const why = (w) => t(w[0], w[1] || {})
 </script>
+
+{#snippet albumForm()}
+  <div class="card albumform" data-testid="event-album-form">
+    <div class="small muted">{t('organize.as_album_hint')}</div>
+    <div class="row">
+      <!-- svelte-ignore a11y_autofocus -->
+      <input type="text" bind:value={albumName} autofocus data-testid="event-album-name"
+        onkeydown={(k) => { if (k.key === 'Enter') createAlbum(); if (k.key === 'Escape') albumFor = null }} />
+      <button class="btn primary" onclick={createAlbum} disabled={!albumName.trim()} data-testid="event-album-create">{t('organize.create')}</button>
+      <button class="btn" onclick={() => (albumFor = null)}>{t('common.cancel')}</button>
+    </div>
+  </div>
+{/snippet}
 
 {#if id}
   <div class="page" data-testid="event-page">
@@ -112,7 +143,7 @@
           {/if}
         </div>
         <div class="row acts">
-          <button class="btn" onclick={makeAlbum} data-testid="event-album"><Icon name="album" size={18} />{t('events.make_album')}</button>
+          <button class="btn" onclick={() => askAlbum(ev)} data-testid="event-album"><Icon name="album" size={18} />{t('organize.as_album')}</button>
           <a class="btn primary" href={`#/structure?event=${ev.id}`} data-testid="event-organize"><Icon name="tree" size={18} />{t('events.organize')}</a>
         </div>
       </div>
@@ -135,14 +166,28 @@
         </section>
       {/if}
 
+      {#if albumFor === ev.id}{@render albumForm()}{/if}
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
         <AlbumPick ids={[...selected]} ondone={() => selected.clear()} />
       </ActionBar>
-      <JustifiedGrid items={ev.items} {selected} onopen={(i) => (open = i)} testid="event-tile" />
+      <div class="olayout">
+        <div class="ogrid">
+          <div class="row ofilter" data-testid="organize-filter">
+            <div class="seg">
+              <button class:on={keptOnly} onclick={() => (keptOnly = true)} data-testid="organize-kept">{t('organize.kept_only', { n: num(ev.items.filter((f) => f.kept).length) })}</button>
+              <button class:on={!keptOnly} onclick={() => (keptOnly = false)} data-testid="organize-all">{t('organize.all', { n: num(ev.items.length) })}</button>
+            </div>
+            <span class="small muted">{t('organize.drag_hint')}</span>
+          </div>
+          {#if !shownItems.length}<div class="empty small" data-testid="organize-none-kept">{t('organize.none_kept')}</div>{/if}
+          <JustifiedGrid items={shownItems} {selected} onopen={(i) => (open = i)} testid="event-tile" ondragstart={tileDrag} />
+        </div>
+        <aside class="card oside" data-testid="organize-albums"><AlbumPanel ids={() => [...selected]} /></aside>
+      </div>
     {/if}
   </div>
-  {#if ev && open >= 0 && ev.items[open]}
-    <Lightbox items={ev.items} bind:index={open} onclose={() => (open = -1)} />
+  {#if ev && open >= 0 && shownItems[open]}
+    <Lightbox items={shownItems} bind:index={open} onclose={() => (open = -1)} albums />
   {/if}
 {:else}
   <div class="page" data-testid="events-page">
@@ -161,7 +206,7 @@
         {:else}
           <div class="grid" data-testid="events-grid">
             {#each list as e (e.id)}
-              <a class="ecard card" href={`#/events?id=${e.id}`} data-testid="event-card">
+              <a class="ecard card" href={`#/events?id=${e.id}`} data-testid="event-card" draggable="true" ondragstart={(d) => dragEvent(d, e)}>
                 <div class="cover">{#if e.cover_thumb}<img src={thumbUrl({ thumb: e.cover_thumb, sha256: e.cover })} alt="" loading="lazy" />{/if}
                   {#if e.suggestions}<span class="badge sug" data-testid="event-card-suggestions">{t('events.n_suggested', { n: e.suggestions })}</span>{/if}</div>
                 <div class="body">
@@ -170,13 +215,19 @@
                   {#if e.place || e.persons.length}
                     <div class="small muted ell">{[e.place, ...e.persons.map((p) => p.name).filter(Boolean)].filter(Boolean).join(' · ')}</div>
                   {/if}
+                  <button class="btn small mk" onclick={(c) => { c.preventDefault(); c.stopPropagation(); askAlbum(e) }} data-testid="event-card-album">
+                    <Icon name="album" size={14} />{t('organize.as_album')}</button>
                 </div>
               </a>
+              {#if albumFor === e.id}{@render albumForm()}{/if}
             {/each}
           </div>
         {/if}
       </div>
-      <aside class="card side">
+      <aside class="side">
+        <section class="card" data-testid="organize-albums"><h2>{t('nav.albums')}</h2><div class="small muted">{t('organize.panel_hint')}</div>
+          <AlbumPanel /></section>
+        <section class="card">
         <h2>{t('events.build_title')}</h2>
         {#if status}
           <div class="kv"><span>{t('events.count')}</span><b data-testid="events-count">{num(status.events)}</b></div>
@@ -195,12 +246,23 @@
           {#if !status.clip}<div class="small muted">{t('events.clip_note')}</div>{/if}
           <div class="small muted">{t('events.rules')}</div>
         {/if}
+        </section>
       </aside>
     </div>
   </div>
 {/if}
 
 <style>
+  .olayout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+  .oside { position: sticky; top: 12px; max-height: calc(100vh - 40px); overflow-y: auto; }
+  .ofilter { margin-bottom: 8px; gap: 12px; flex-wrap: wrap; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+  .seg button { background: none; border: 0; padding: 6px 12px; color: var(--text-2); font: inherit; font-size: .85rem; cursor: pointer; }
+  .seg button.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+  .albumform { margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+  .mk { margin-top: 6px; }
+  .side { display: flex; flex-direction: column; gap: 16px; }
+  @media (max-width: 1000px) { .olayout { grid-template-columns: 1fr; } }
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
   .leftcol { min-width: 0; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }

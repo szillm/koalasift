@@ -1035,6 +1035,13 @@ def library_status():
     return library.status()
 
 
+@app.post("/api/library/naming/preview")
+def library_naming_preview(body: dict = Body(default={})):
+    """Live preview of the file names of the library copies (same templates as the album export)."""
+    from . import library
+    return _lib_call(library.names_preview, body.get("naming"))
+
+
 @app.put("/api/library")
 def library_save(body: dict = Body(...)):
     from . import library
@@ -1387,11 +1394,12 @@ def event_detail(eid: int):
     if not e:
         raise HTTPException(404)
     how = {r["sha"]: r["how"] for r in con.execute("SELECT sha, how FROM event_files WHERE event_id=?", (eid,))}
+    kept, skipped = albums.kept_paths(con), albums.skipped_paths(con)     # filter "only kept" / no albums for sorted-out
     items = []
     for sha in e.pop("_shas"):
         f = albums._file_of(sha)
         if f:
-            items.append({**public(f), "event_how": how.get(sha)})
+            items.append({**public(f), "event_how": how.get(sha), "kept": f["path"] in kept, "skipped": f["path"] in skipped})
     items.sort(key=lambda f: (f.get("taken_at") or "9", f["path"]))
     sugg = []
     for r in con.execute("SELECT sha, conf, why FROM event_suggest WHERE event_id=? ORDER BY conf DESC", (eid,)):
@@ -1445,6 +1453,44 @@ def albums_create(body: dict = Body(...)):
     return {"id": aid}
 
 
+@app.get("/api/albums/proposals")
+def album_proposals():
+    """Suggested albums (events, places, persons): created only on confirmation or drop."""
+    return {"items": albums.proposals(get_con())}
+
+
+@app.post("/api/albums/proposal")
+def album_from_proposal(body: dict = Body(...)):
+    """Create a suggested album: with ids only those pictures (dropped onto the suggestion),
+    else all pictures of the event / place / person. Sorted-out pictures are left out."""
+    con = get_con()
+    kind, key = body.get("kind"), str(body.get("key") or "")
+    name = str(body.get("name") or "").strip()
+    try:
+        shas = albums.proposal_shas(con, kind, key) if not body.get("ids") else []
+    except (TypeError, ValueError):
+        raise HTTPException(400, tr("main.invalid_value", key="kind"))
+    ids = [int(i) for i in body.get("ids") or []]
+    cat = get_catalog()
+    skipped = albums.skipped_paths(con)
+    if ids:
+        keep_ids = [i for i in ids if (f := cat.files.get(i)) and f["path"] not in skipped]
+        out_ids = [i for i in ids if i not in keep_ids]
+    else:
+        paths_of = {}
+        for f in cat.files.values():
+            paths_of.setdefault(f["sha256"], []).append(f["path"])
+        out_ids = []
+        shas = [s_ for s_ in shas if not all(p in skipped for p in paths_of.get(s_, []))]
+        keep_ids = []
+    try:
+        aid = albums.create(con, name, shas, keep_ids)
+    except ValueError:
+        raise HTTPException(400, tr("main.album_name_missing"))
+    n = con.execute("SELECT COUNT(*) FROM st.album_items WHERE album_id=?", (aid,)).fetchone()[0]
+    return {"id": aid, "n": n, "skipped_ids": out_ids}
+
+
 @app.get("/api/albums/{aid}")
 def album_detail(aid: int):
     d = albums.detail(get_con(), aid)
@@ -1455,10 +1501,20 @@ def album_detail(aid: int):
 
 @app.put("/api/albums/{aid}")
 def album_rename(aid: int, body: dict = Body(...)):
-    try:
-        albums.rename(get_con(), aid, str(body.get("name") or ""))
-    except ValueError:
-        raise HTTPException(400, tr("main.album_name_missing"))
+    """Rename and / or set the shortcut (keyslot 1-9, null = none)."""
+    con = get_con()
+    if not con.execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    if "name" in body:
+        try:
+            albums.rename(con, aid, str(body.get("name") or ""))
+        except ValueError:
+            raise HTTPException(400, tr("main.album_name_missing"))
+    if "keyslot" in body:
+        try:
+            albums.set_keyslot(con, aid, body.get("keyslot"))
+        except (TypeError, ValueError):
+            raise HTTPException(400, tr("main.invalid_value", key="keyslot"))
     return {"ok": True}
 
 
@@ -1473,7 +1529,21 @@ def album_items(aid: int, body: dict = Body(...)):
     con = get_con()
     if not con.execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
         raise HTTPException(404)
-    return albums.change(con, aid, [int(i) for i in body.get("add") or []], [int(i) for i in body.get("remove") or []])
+    add = [int(i) for i in body.get("add") or []]
+    if body.get("event") is not None:           # a whole event dropped onto the album
+        for (sha,) in con.execute("SELECT sha FROM event_files WHERE event_id=?", (int(body["event"]),)):
+            f = albums._file_of(sha)
+            if f and f["id"] not in add:
+                add.append(f["id"])
+    skipped_ids: list[int] = []
+    if add and body.get("check_skipped"):        # album sidebar: sorted-out pictures do not go into albums
+        cat = get_catalog()
+        sk = albums.skipped_paths(con)
+        skipped_ids = [i for i in add if (f := cat.files.get(i)) and f["path"] in sk]
+        add = [i for i in add if i not in skipped_ids]
+    r = albums.change(con, aid, add, [int(i) for i in body.get("remove") or []])
+    r["skipped_ids"] = skipped_ids
+    return r
 
 
 @app.put("/api/albums/{aid}/order")
@@ -1530,6 +1600,38 @@ def album_export_preview(body: dict = Body(default={})):
     p = _export_call(album_export.plan, body.get("albums") or None)
     p["new"] = p["new"][:200]
     return p
+
+
+@app.get("/api/albums/{aid}/naming")
+def album_naming_get(aid: int):
+    """File names of the exported copies of this album (live preview of the first five)."""
+    from . import album_export
+    return _export_call(album_export.names_preview, aid, None)
+
+
+@app.put("/api/albums/{aid}/naming")
+def album_naming_put(aid: int, body: dict = Body(...)):
+    from . import album_export
+    if not get_con().execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    _export_call(album_export.save_naming, aid, body.get("naming") or {})
+    return _export_call(album_export.names_preview, aid, None)
+
+
+@app.post("/api/albums/{aid}/naming/preview")
+def album_naming_preview(aid: int, body: dict = Body(...)):
+    """Live preview of a naming that is not saved yet."""
+    from . import album_export
+    return _export_call(album_export.names_preview, aid, body.get("naming") or {})
+
+
+@app.post("/api/albums/{aid}/export-folder")
+def album_export_new_folder(aid: int):
+    """"Export into a new folder" (after the naming changed: copies already written stay)."""
+    from . import album_export
+    if not get_con().execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    return {"folder": album_export.new_folder(get_con(), aid)}
 
 
 @app.post("/api/album-export/run")

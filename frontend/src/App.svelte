@@ -24,7 +24,6 @@
   import Events from './pages/Events.svelte'
   import Albums from './pages/Albums.svelte'
   import Structure from './pages/Structure.svelte'
-  import Videos from './pages/Videos.svelte'
   import People from './pages/People.svelte'
   import Person from './pages/Person.svelte'
   import Suggestions from './pages/Suggestions.svelte'
@@ -39,7 +38,7 @@
     overview: Overview, folders: Folders, folder: FolderView, broken: Broken, dupes: Dupes,
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
-    events: Events, albums: Albums, structure: Structure, videos: Videos, library: Library,
+    events: Events, albums: Albums, structure: Structure, library: Library,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped
