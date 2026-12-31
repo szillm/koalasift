@@ -32,6 +32,10 @@ def main():
         page.wait_for_selector('[data-testid="kpi-broken"]', timeout=15000)
         page.wait_for_function("() => /\\d/.test(document.querySelector('[data-testid=kpi-broken]')?.textContent || '')", timeout=30000)
         kpi = page.locator('[data-testid="kpi-broken"]').inner_text().strip()
+        try:                                # /api/flow loads independently of /api/stats
+            page.wait_for_selector('[data-testid="flow-reviewed"]', timeout=30000)
+        except Exception:
+            pass
         check("overview: shows the workflow steps", page.locator('[data-testid^="flow-"]').count() >= 5)
         check("overview: broken pictures counted (a number)", kpi.replace(".", "").replace(" ", "").isdigit(), kpi)
         check("overview: reviewed counter filled", page.locator('[data-testid="flow-reviewed"]').count() == 1)

@@ -699,7 +699,7 @@ def nav_soon(page):
           [x.split("\n")[0].strip().upper() for x in secs] == ["1 · AUFRÄUMEN", "2 · EINSORTIEREN", "WEITERE"], str(secs))
     order = page.locator('[data-testid="nav"] a').evaluate_all("els => els.map(e => e.dataset.testid.slice(4))")
     check("nav: order of the flow", order == ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
-                                              "reviewed", "kept", "cleanup", "events", "albums", "structure", "videos", "log", "settings"], str(order))
+                                              "reviewed", "kept", "cleanup", "events", "albums", "structure", "library", "videos", "log", "settings"], str(order))
     ev = page.locator('[data-testid="nav-events"]')
     check("nav: sort-in entries are active, no 'Demnächst' tag", float(ev.evaluate("e => getComputedStyle(e).opacity")) > 0.9
           and "Demnächst" not in page.locator('[data-testid="nav"]').inner_text())
