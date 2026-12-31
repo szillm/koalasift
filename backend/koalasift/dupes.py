@@ -27,10 +27,27 @@ def _uf_groups(edges, nodes) -> list[list[int]]:
     return [g for g in groups.values() if len(g) > 1]
 
 
+def bitrate(f: dict) -> float:
+    """Average bit rate of a video in bit/s (from size and duration), 0 if unknown."""
+    d = f.get("duration") or 0
+    return (f.get("size") or 0) * 8 / d if d else 0.0
+
+
+def video_limit(threshold: int) -> int:
+    """Largest mean frame distance that still counts as the same video, for the duplicate
+    threshold the user set (6 = default -> VIDEO_MAX_DIST)."""
+    from .video import VIDEO_MAX_DIST, VIDEO_STORE_DIST
+    return min(VIDEO_STORE_DIST, round(threshold * VIDEO_MAX_DIST / 6))
+
+
 def rank_key(f: dict):
     """Lower is better. Order from the requirements:
-    intact > highest resolution > camera EXIF > folder role 'original' > oldest date."""
+    intact > highest resolution > camera EXIF > folder role 'original' > oldest date.
+    Videos: intact > highest resolution > highest bit rate > oldest date."""
     px = (f.get("width") or 0) * (f.get("height") or 0)
+    if f.get("media") == "video":
+        return (0 if f.get("integrity") == "ok" else 1, -px, -round(bitrate(f) / 1000),
+                f.get("taken_at") or "9999", 0 if f.get("role") == "original" else 1, len(f["path"]), f["path"])
     return (
         0 if f.get("integrity") == "ok" else 1,
         -px,
@@ -50,7 +67,11 @@ def _keep_reasons(best: dict, others: list[dict]) -> list[str]:
     bpx = (best.get("width") or 0) * (best.get("height") or 0)
     if any((o.get("width") or 0) * (o.get("height") or 0) < bpx for o in others):
         r.append(M("dupes.highest_res"))
-    if has_camera(best) and any(not has_camera(o) for o in others):
+    if best.get("media") == "video":
+        if not any((o.get("width") or 0) * (o.get("height") or 0) < bpx for o in others) and \
+                any(round(bitrate(o) / 1000) < round(bitrate(best) / 1000) for o in others):
+            r.append(M("dupes.highest_bitrate"))
+    elif has_camera(best) and any(not has_camera(o) for o in others):
         r.append(M("dupes.camera_exif"))
     if best.get("role") == "original" and any(o.get("role") != "original" for o in others):
         r.append(M("dupes.original_folder"))
@@ -76,10 +97,14 @@ def compute_groups(threshold: int, mode: str) -> list[dict]:
     pdist: dict[tuple[int, int], int] = {}
     if mode != "exact":
         con = get_con()
+        vlim = video_limit(threshold)
         for a, b, p, d in con.execute(
                 "SELECT a, b, pdist, ddist FROM sim_pairs WHERE pdist<=? AND ddist<=?",
-                (threshold, threshold + 6)):
+                (max(threshold, vlim), max(threshold + 6, vlim))):
             if a in ids and b in ids:
+                video = cat.files[a].get("media") == "video"
+                if (p > vlim) if video else (p > threshold or d > threshold + 6):
+                    continue
                 edges.append((a, b))
                 pdist[(a, b)] = p
     nodes = {n for e in edges for n in e}
@@ -104,6 +129,7 @@ def compute_groups(threshold: int, mode: str) -> list[dict]:
         groups.append({
             "key": min(g),
             "kind": kind,
+            "media": "video" if best.get("media") == "video" else "image",
             "max_distance": 0 if kind == "exact" else maxd,
             "keep": best["id"],
             "keep_reasons": _keep_reasons(best, members[1:]),

@@ -25,8 +25,13 @@ from .integrity import ANALYSIS_VER        # videos follow the version of the im
 
 FRAME_POS = (0.1, 0.3, 0.5, 0.7, 0.9)       # frames for the similarity hash (share of the duration)
 TIMEOUT = 60
-# similar videos: mean Hamming distance of the aligned frame hashes at most this
+# similar videos: mean Hamming distance of the aligned frame hashes at most this (at the default
+# duplicate threshold 6; scaled with the threshold the user sets, see dupes.video_limit)
 VIDEO_MAX_DIST = 10
+VIDEO_STORE_DIST = 14      # pairs up to this distance are stored (stricter / looser thresholds)
+# version of the frame fingerprint: 2 = black borders (letterbox / pillarbox) cropped before hashing
+VHASH_VER = 2
+BORDER_LEVEL = 24          # rows/columns at the edge darker than this (max value) count as border
 WA_VIDEO = re.compile(r"^VID-(\d{8})-WA\d+", re.I)
 SCREEN_NAMES = re.compile(r"screen ?recording|rpreplay|bildschirmaufnahme|screenrecord", re.I)
 _DATE_IN_NAME = re.compile(r"(?<!\d)(20\d{2}|19\d{2})[-_.]?(\d{2})[-_.]?(\d{2})(?:[-_ .]?(\d{2})[-_.]?(\d{2})[-_.]?(\d{2}))?")
@@ -190,7 +195,23 @@ def integrity(path: str, meta: dict) -> dict:
     return {"integrity": "ok", "severity": None, "integrity_detail": None, "intact_fraction": 1.0}
 
 
+def crop_borders(g: np.ndarray) -> np.ndarray:
+    """Cut black bars (letterbox / pillarbox added when a clip is re-encoded into another
+    format) so the fingerprint only sees the picture. Keeps at least half of each side."""
+    h, w = g.shape[:2]
+    rows = np.flatnonzero(g.max(axis=1) > BORDER_LEVEL)
+    cols = np.flatnonzero(g.max(axis=0) > BORDER_LEVEL)
+    if not rows.size or not cols.size:
+        return g                                   # all dark: keep as it is
+    top, bottom, left, right = rows[0], rows[-1] + 1, cols[0], cols[-1] + 1
+    if bottom - top < h // 2 or right - left < w // 2:
+        return g
+    return g[top:bottom, left:right]
+
+
 def frame_hashes(path: str, duration: float | None) -> list[int]:
+    """pHash of five frames (10/30/50/70/90 % of the runtime): independent of resolution and
+    compression; rotation is applied by ffmpeg, black borders are cropped first."""
     from .imaging import phash
     out = []
     for pos in FRAME_POS:
@@ -199,7 +220,7 @@ def frame_hashes(path: str, duration: float | None) -> list[int]:
         except ValueError:
             continue
         g = cv2.cvtColor(np.asarray(im), cv2.COLOR_RGB2GRAY)
-        out.append(phash(g))
+        out.append(phash(crop_borders(g)))
     return out
 
 
@@ -273,6 +294,7 @@ def analyze(path: str, thumbs_dir: str) -> dict:
     res["phash"] = phash(g)
     res["dhash"] = dhash(g)
     res["vhash"] = vhash_str(frame_hashes(path, res.get("duration")))
+    res["vhash_ver"] = VHASH_VER
     try:
         res["thumb"] = save_thumb(im, thumbs_dir, res["sha256"])
     except Exception as e:

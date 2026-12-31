@@ -92,6 +92,7 @@
   "dupes.camera_exif": "camera EXIF",
   "dupes.equal": "equivalent – first by path",
   "dupes.highest_res": "highest resolution",
+  "dupes.highest_bitrate": "highest bit rate",
   "dupes.intact": "intact",
   "dupes.invalid_selection": "Group {group}: invalid selection",
   "dupes.keep_one": "Group {group}: at least one image must be kept",

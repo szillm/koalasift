@@ -472,7 +472,7 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
                         "integrity", "severity", "analysis_ver", "integrity_detail",
                         "gray_fraction", "intact_fraction",
                         "sharpness", "jpeg_quality", "bpp", "thumb", "error",
-                        "media", "duration", "fps", "codec", "vhash", "lat", "lon"]
+                        "media", "duration", "fps", "codec", "vhash", "vhash_ver", "lat", "lon"]
                 res.setdefault("media", "image")
                 vals = [res.get(c) for c in cols]
                 con.execute(
@@ -551,6 +551,7 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
 def compute_similar(con, job: Job | None = None) -> None:
     """Store pairs with pHash distance <= SIM_MAX_PDIST for files not yet compared.
     Pictures are compared with pictures only; videos with videos by their frame hashes."""
+    _refresh_video_hashes(con, job)
     new_ids = [r[0] for r in con.execute(
         "SELECT id FROM files WHERE status='present' AND phash IS NOT NULL AND sim_at IS NULL")]
     if not new_ids:
@@ -584,21 +585,42 @@ def compute_similar(con, job: Job | None = None) -> None:
         con.executemany("UPDATE files SET sim_at=? WHERE id=?", [(now, i) for i in new_ids])
 
 
+def _refresh_video_hashes(con, job: Job | None = None) -> None:
+    """Videos fingerprinted with an older VHASH_VER (before black borders were cropped):
+    compute the frame hashes again (five frames each) and compare them anew."""
+    from .video import VHASH_VER, frame_hashes, vhash_str
+    rows = con.execute("SELECT id, path, duration FROM files WHERE status='present' AND media='video' "
+                       "AND vhash IS NOT NULL AND COALESCE(vhash_ver, 1) < ?", (VHASH_VER,)).fetchall()
+    for k, r in enumerate(rows):
+        if not _reachable(r["path"]):
+            continue
+        try:
+            vh = vhash_str(frame_hashes(str(abs_path(r["path"])), r["duration"]))
+        except Exception:
+            continue
+        with tx(con):
+            con.execute("UPDATE files SET vhash=?, vhash_ver=?, sim_at=NULL WHERE id=?", (vh, VHASH_VER, r["id"]))
+            con.execute("DELETE FROM sim_pairs WHERE a=? OR b=?", (r["id"], r["id"]))
+        if job and k % 20 == 0:
+            job.update(message=M("worker.similar_progress", done=k, total=len(rows)))
+
+
 def _video_pairs(rows: list, new: set[int]) -> list[tuple[int, int, int, int]]:
     """Similar videos: frame hashes close (mean Hamming distance) and about the same length -
-    catches re-compressed copies (e.g. sent via a messenger). The mean distance is stored as
-    pdist and ddist, so the duplicate threshold works the same as for pictures (at most
-    VIDEO_MAX_DIST)."""
-    from .video import VIDEO_MAX_DIST, durations_match, frame_distance
+    catches re-compressed copies (e.g. sent via a messenger, re-saved with another date). The
+    mean distance is stored as pdist and ddist; dupes.video_limit decides which pairs count.
+    Sorted by duration, only clips of about the same length are compared (no n² loop)."""
+    from .video import VIDEO_STORE_DIST, durations_match, frame_distance
     out = []
+    rows = sorted((r for r in rows if r["duration"]), key=lambda r: r["duration"])
     for k, a in enumerate(rows):
         for b in rows[k + 1:]:
+            if not durations_match(a["duration"], b["duration"]):
+                break                             # sorted: all following ones are longer still
             if a["id"] not in new and b["id"] not in new:
                 continue
-            if not durations_match(a["duration"], b["duration"]):
-                continue
             d = frame_distance(a["vhash"], b["vhash"])
-            if d is None or d > VIDEO_MAX_DIST:
+            if d is None or d > VIDEO_STORE_DIST:
                 continue
             p = int(round(d))
             out.append((min(a["id"], b["id"]), max(a["id"], b["id"]), p, p))
@@ -853,6 +875,7 @@ def main() -> None:
             log.info("stopped (idle)")
             return
         job = Job(row)
+        sources.invalidate()             # a source added a moment ago must be part of this job
         job.update(force=True, status="running", started_at=time.time())
         try:
             try:

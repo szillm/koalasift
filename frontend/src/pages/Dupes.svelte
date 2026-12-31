@@ -5,11 +5,12 @@
   import { personFilter } from '../lib/person.svelte.js'
   import { t } from '../lib/i18n.js'
   import { api, thumbUrl } from '../lib/api.js'
-  import { app, confirmDialog, perform } from '../lib/state.svelte.js'
+  import { app, confirmDialog, perform, toast } from '../lib/state.svelte.js'
   import { bytes, camera, clock, dateTime, num, resolution } from '../lib/format.js'
-  import { folderLink } from '../lib/router.svelte.js'
+  import { folderLink, go } from '../lib/router.svelte.js'
   import Icon from '../components/Icon.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import DupeCompare from '../components/DupeCompare.svelte'
 
   let mode = $state('all')
   let threshold = $state(null)
@@ -21,6 +22,7 @@
   let removeSets = $state({})   // group key -> array of ids marked for removal
   let lb = $state(null)
   let lbIndex = $state(0)
+  let cmp = $state(-1)          // index of the group shown side by side (-1: none)
   let ruleKeep = $state('')
   let ruleRemove = $state('')
   let rulePreview = $state(null)
@@ -86,6 +88,23 @@
     rulePreview = null
   }
   function openLb(g, i) { lb = g.items; lbIndex = i }
+  // decisions of one group into the review basket (keep / remove columns), like in review mode
+  async function toBasket(g) {
+    const rm = removeSets[g.key] || []
+    const keep = g.ids.filter((i) => !rm.includes(i))
+    if (rm.length) await api.post('/api/bins/put', { ids: rm, bin: 'remove', source: 'dupes' })
+    if (keep.length) await api.post('/api/bins/put', { ids: keep, bin: 'keep', source: 'dupes' })
+    app.binsVersion++
+    toast(t('bins.put_remove', { n: rm.length }), { kind: 'success', action: { label: t('bins.check'), run: () => go('basket') } })
+  }
+  async function cmpApply() {
+    const g = data.groups[cmp]
+    await applyGroups([g])
+  }
+  function cmpMove(d) {
+    const n = data.groups.length
+    if (cmp + d >= 0 && cmp + d < n) cmp += d
+  }
   const pages = $derived(data ? Math.ceil(data.total / PAGE) : 0)
 </script>
 
@@ -157,10 +176,12 @@
     {#each data.groups as g (g.key)}
       <div class="group card">
         <div class="ghead">
-          <span class="badge neutral">{g.kind === 'exact' ? t('dupes.exact') : t('dupes.similar', { d: g.max_distance })}</span>
+          <span class="badge neutral" data-testid="dupe-kind">{g.kind === 'exact' ? t('dupes.exact') : g.media === 'video' ? t('dupes.content_same') : t('dupes.similar', { d: g.max_distance })}</span>
           <span class="small muted">{t('dupes.why', { r: g.keep_reasons.join(', ') })}</span>
           <span class="spacer"></span>
           <span class="small muted">{bytes(g.savings)}</span>
+          <button class="btn small" onclick={() => (cmp = data.groups.indexOf(g))} data-testid="dupe-compare-open">
+            <Icon name="swap" size={16} />{t('dupes.compare')}</button>
           <button class="btn small danger" onclick={() => applyGroups([g])} disabled={!removeSets[g.key]?.length}
             title={!removeSets[g.key]?.length ? t('why.group_nothing') : ''}>{t('dupes.apply_group')}</button>
         </div>
@@ -208,6 +229,12 @@
 
 {#if lb}
   <Lightbox items={lb} bind:index={lbIndex} onclose={() => (lb = null)} />
+{/if}
+{#if data && cmp >= 0 && data.groups[cmp]}
+  {@const g = data.groups[cmp]}
+  <DupeCompare group={g} removeSet={removeSets[g.key] || []} position={cmp + 1} total={data.groups.length}
+    ontoggle={(id) => toggle(g, id)} onkeeponly={(id) => keepOnly(g, id)} onapply={cmpApply} onbasket={() => toBasket(g)}
+    onclose={() => (cmp = -1)} onprev={() => cmpMove(-1)} onnext={() => cmpMove(1)} />
 {/if}
 
 <style>

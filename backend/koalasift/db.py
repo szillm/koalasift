@@ -317,6 +317,7 @@ MIGRATIONS = [
     ("main", "files", "fps", "REAL"),
     ("main", "files", "codec", "TEXT"),
     ("main", "files", "vhash", "TEXT"),       # videos: pHash of 5 frames (hex, comma separated)
+    ("main", "files", "vhash_ver", "INTEGER"),  # version of vhash (video.VHASH_VER); older ones are redone
     ("main", "files", "lat", "REAL"),         # GPS position (decimal degrees), NULL = none / not read yet
     ("main", "files", "lon", "REAL"),
     ("main", "faces", "backend", "TEXT"),     # face model: opencv | insightface (NULL = insightface)
