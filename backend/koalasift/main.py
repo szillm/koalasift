@@ -44,6 +44,8 @@ def _startup() -> None:
     import_preselection()
     recompute_scope()
     auth.signer()  # creates data/state/secret.key on first start
+    from . import inbox
+    inbox.ensure_baseline()
     if auth.setup_needed():
         log.warning("no user yet - the setup page is open until a user is created")
 
@@ -145,6 +147,10 @@ def setup(request: Request, response: Response, body: dict = Body(...)):
     except ValueError as e:
         raise HTTPException(400, str(e))
     log.info("setup: user %r created from %s", data["username"], _client_ip(request))
+    # a new installation: the scheduled incremental scan is on (existing installations keep it off)
+    from . import inbox
+    set_prefs({"auto_scan": True})
+    set_prefs(inbox.arm(get_prefs()))           # first run at the next 03:30, not right away
     _set_session(request, response, data)
     return {"ok": True, "user": data["username"]}
 
@@ -224,6 +230,7 @@ def me():
         and str(settings.library_root) in sources.allowed_roots() else None,
         "host_library_path": settings.host_library_path,
         "language": prefs.get("language") or "", "lang": i18n.current(),
+        "update_check": prefs.get("update_check") or "", "auto_scan": prefs.get("auto_scan"),
     }
 
 
@@ -237,8 +244,11 @@ def prefs_get():
 def prefs_put(body: dict = Body(...)):
     clean: dict[str, Any] = {}
     for k, v in body.items():
-        if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path"):
-            # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export
+        if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path",
+                                           "auto_scan_last", "inbox_since", "album_export_webdav", "update_last", "update_latest",
+                                           "update_notes", "update_error") or k.startswith("backup_"):
+            # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export;
+            # backup warning: /api/backup; the rest is kept by KoalaSift itself
             continue
         d = DEFAULT_PREFS[k]
         try:
@@ -261,7 +271,233 @@ def prefs_put(body: dict = Body(...)):
         clean["events_gps_km"] = max(1.0, min(2000.0, clean["events_gps_km"]))
     if "events_min_items" in clean:
         clean["events_min_items"] = max(2, min(50, clean["events_min_items"]))
-    return set_prefs(clean)
+    if "auto_scan_time" in clean:
+        from .inbox import parse_time
+        hm = parse_time(clean["auto_scan_time"])
+        if not hm:
+            raise HTTPException(400, tr("main.invalid_value", key="auto_scan_time"))
+        clean["auto_scan_time"] = f"{hm[0]:02d}:{hm[1]:02d}"
+    if "update_check" in clean and clean["update_check"] not in ("", "on", "off"):
+        raise HTTPException(400, tr("main.invalid_value", key="update_check"))
+    out = set_prefs(clean)
+    if clean.get("auto_scan") or "auto_scan_time" in clean:
+        from . import inbox
+        out = set_prefs(inbox.arm(get_prefs())) or out
+    if clean.get("update_check") == "on":
+        from . import updates
+        threading.Thread(target=updates.check, daemon=True).start()
+    return out
+
+
+# ---------------------------------------------------------------- inbox, statistics, versions, backup
+@app.get("/api/inbox")
+def inbox_list(limit: int | None = 500):
+    from . import inbox
+    return inbox.listing(get_con(), limit)
+
+
+@app.get("/api/inbox/count")
+def inbox_count():
+    from . import inbox, sources as src
+    items = [f for f in inbox.new_files(get_con()) if src.in_filter(f["path"])]
+    return {"n": len(items)}
+
+
+@app.post("/api/inbox/seen")
+def inbox_seen():
+    """Everything in the inbox counts as seen from now on (nothing else changes)."""
+    from . import inbox
+    return {"since": inbox.mark_seen(get_con())}
+
+
+# ---------------------------------------------------------------- capture date repair
+def _date_writable(rel: str) -> bool:
+    """May the original's modification time be set? Only in writable cleanup sources."""
+    from .paths import is_preserved, library_of
+    lib = library_of(rel)
+    return (bool(lib) and bool(lib.writable) and not is_preserved(lib) and not settings.read_only
+            and lib.kind != "webdav")          # WebDAV: only KoalaSift's mirror would change
+
+
+@app.get("/api/dates")
+def dates_list(kind: str = "missing", folder: str = "", camera: str = "", offset: int = 0, limit: int = 500):
+    """Files with a questionable capture date (kind: missing | future | old | mismatch), the
+    corrected ones (fixed) or all (for shifting a series; filter by folder and camera)."""
+    from . import dates
+    cat = get_catalog()
+    folder = norm_rel(folder) if folder else ""
+    counts = {k: 0 for k in (*dates.KINDS, "fixed")}
+    cameras: dict[str, int] = {}
+    rows = []
+    for f in cat.files.values():
+        if not sources.in_filter(f["path"]):
+            continue
+        iss, nd = dates.issues(f)
+        for k in iss:
+            counts[k] += 1
+        if f.get("date_fixed"):
+            counts["fixed"] += 1
+        if folder and not (f["folder"] == folder or f["folder"].startswith(folder + "/")):
+            continue
+        cam = " ".join(x for x in (f.get("make"), f.get("model")) if x)
+        if kind == "all":
+            cameras[cam] = cameras.get(cam, 0) + 1
+            if camera and cam != camera:
+                continue
+        elif kind == "fixed":
+            if not f.get("date_fixed"):
+                continue
+        elif kind not in iss:
+            continue
+        rows.append((f, iss, nd, cam))
+    counts["all"] = sum(1 for f in cat.files.values() if sources.in_filter(f["path"]))
+    media_counts = sources.media_counts([f for f, *_ in rows])
+    rows = [r for r in rows if sources.media_ok(r[0])]
+    rows.sort(key=lambda r: (r[0].get("taken_at") or "", r[0]["path"]))
+    items = [{**public(f), "issues": iss, "name_date": nd, "taken_orig": f.get("taken_orig"), "camera": cam,
+              "writable": _date_writable(f["path"])} for f, iss, nd, cam in rows[offset: offset + limit]]
+    return {"items": items, "total": len(rows), "counts": counts, "media_counts": media_counts,
+            "cameras": sorted(({"name": k, "n": v} for k, v in cameras.items() if k), key=lambda c: -c["n"]),
+            "dry_run": bool(get_prefs()["dry_run"])}
+
+
+def _date_plan(body: dict):
+    from . import dates
+    cat = get_catalog()
+    ids = [int(i) for i in body.get("ids") or []]
+    files = [cat.files[i] for i in ids if i in cat.files]
+    if not files:
+        raise HTTPException(400, tr("dates.nothing_selected"))
+    try:
+        changes, skipped = dates.plan(files, str(body.get("op") or ""), float(body.get("delta_s") or 0),
+                                      str(body.get("value") or ""))
+    except ValueError as e:
+        raise HTTPException(400, render(str(e)))
+    for c in changes:
+        c["writable"] = _date_writable(c["path"])
+    for sk in skipped:
+        sk["why"] = render(sk["why"])
+    return changes, skipped
+
+
+@app.post("/api/dates/preview")
+def dates_preview(body: dict = Body(...)):
+    """Before/after of a correction - nothing is saved."""
+    changes, skipped = _date_plan(body)
+    return {"changes": changes[:300], "total": len(changes), "skipped": skipped[:300], "n_skipped": len(skipped),
+            "writable": sum(1 for c in changes if c["writable"]), "dry_run": bool(get_prefs()["dry_run"])}
+
+
+@app.post("/api/dates/apply")
+def dates_apply(body: dict = Body(...)):
+    """Save a correction (database; the catalog shows it everywhere). write_original: also set
+    the modification time of originals in cleanup sources (journal, undo) - not in a dry run,
+    never in "Bewahren & Sortieren" sources."""
+    from . import dates
+    if body.get("confirm") is not True:
+        raise HTTPException(400, tr("dates.confirm_needed"))
+    changes, skipped = _date_plan(body)
+    con = get_con()
+    op = str(body.get("op"))
+    n = dates.save(con, changes, op)
+    write = bool(body.get("write_original"))
+    dry = _dry(body)
+    written, would, kept, errors, batch = 0, 0, 0, [], None
+    if write:
+        targets = [c for c in changes if c["writable"]]
+        kept = len(changes) - len(targets)
+        if dry:
+            would = len(targets)
+        elif targets:
+            _write_guard(dry)
+            batch = actions._new_batch(con, M("dates.batch_label", n=len(targets)), "redate")
+            cat = get_catalog()
+            for c in targets:
+                f = cat.files.get(c["id"]) or {"id": c["id"], "path": c["path"], "sha256": c["sha256"]}
+                try:
+                    dates.write_mtime(con, f, c["after"], batch, {"name": M("dates.reason_name"), "shift": M("dates.reason_shift"), "set": M("dates.reason_set")}[op])
+                    written += 1
+                except (actions.ActionError, PathError, OSError, ValueError) as e:
+                    errors.append({"id": c["id"], "path": c["path"], "error": render(str(e))})
+    return {"saved": n, "skipped": len(skipped), "written": written, "would_write": would, "db_only": kept,
+            "errors": errors, "batch_id": batch, "dry_run": dry}
+
+
+@app.post("/api/dates/undo")
+def dates_undo(body: dict = Body(...)):
+    """Take corrections back: the read date counts again; a modification time set in the
+    original is put back first (if that fails, the correction stays)."""
+    con = get_con()
+    cat = get_catalog()
+    shas = {cat.files[int(i)]["sha256"] for i in body.get("ids") or [] if int(i) in cat.files}
+    shas |= set(body.get("shas") or [])
+    done, errors = 0, []
+    for sha in shas:
+        r = con.execute("SELECT * FROM st.date_fixes WHERE sha=?", (sha,)).fetchone()
+        if not r:
+            continue
+        if r["action_id"]:
+            a = con.execute("SELECT status FROM st.actions WHERE id=?", (r["action_id"],)).fetchone()
+            if a and a["status"] == "done":
+                try:
+                    actions.undo_action(r["action_id"])
+                except actions.ActionError as e:
+                    errors.append({"path": r["path"], "error": str(e)})
+                    continue
+        with tx(con):
+            con.execute("DELETE FROM st.date_fixes WHERE sha=?", (sha,))
+        done += 1
+    return {"undone": done, "errors": errors}
+
+
+@app.get("/api/statistics")
+def statistics_get(fresh: bool = False):
+    from . import stats
+    con = get_con()
+    stats.snapshot(con)
+    return {"library": stats.library(con), "progress": stats.progress(con), "install": stats.installation(con, fresh)}
+
+
+@app.post("/api/statistics/clear-cache")
+def statistics_clear_cache():
+    from . import stats
+    return {"freed": stats.clear_cache()}
+
+
+@app.get("/api/updates")
+def updates_get():
+    from . import updates
+    return updates.status()
+
+
+@app.post("/api/updates/check")
+def updates_check():
+    from . import updates
+    if get_prefs().get("update_check") != "on":
+        raise HTTPException(400, tr("updates.off"))
+    updates.check(force=True)
+    return updates.status(background=False)
+
+
+@app.get("/api/backup")
+def backup_get():
+    from . import backup
+    return backup.config()
+
+
+@app.put("/api/backup")
+def backup_put(body: dict = Body(...)):
+    from . import backup
+    try:
+        return backup.save(body)
+    except (TypeError, ValueError) as e:
+        raise HTTPException(400, tr("main.invalid_value", key=str(e) or "backup"))
+
+
+@app.get("/api/backup/status")
+def backup_status(fresh: bool = False):
+    from . import backup
+    return backup.status(force=fresh)
 
 
 # ---------------------------------------------------------------- tree
@@ -563,6 +799,34 @@ def sources_create(body: dict = Body(...)):
     return out
 
 
+@app.post("/api/sources/webdav/test")
+def sources_webdav_test(body: dict = Body(...)):
+    """Connection test before a WebDAV source is added: list the folder (nothing is saved)."""
+    from . import webdav
+    try:
+        c = webdav.Client(body.get("url") or "", body.get("user") or "", body.get("password") or "", timeout=20)
+        c.test()
+        top = c.propfind("", 1)
+    except webdav.DavError as e:
+        raise HTTPException(400, render(str(e)))
+    return {"ok": True, "folders": sum(1 for e in top if e["dir"] and e["rel"]), "files": sum(1 for e in top if not e["dir"])}
+
+
+@app.post("/api/sources/{sid}/webdav/list")
+def sources_webdav_list(sid: int):
+    """List the server again: folder tree in the mirror and the amount of data (before a scan)."""
+    from . import webdav
+    lib = sources.by_id(sid)
+    if not lib or lib.kind != "webdav":
+        raise HTTPException(404)
+    try:
+        r = webdav.mirror_tree(lib)
+    except webdav.DavError as e:
+        raise HTTPException(400, render(str(e)))
+    r.pop("entries", None)
+    return {**r, "cache_gb": get_prefs()["webdav_cache_gb"]}
+
+
 @app.put("/api/sources/{sid}")
 def sources_update(sid: int, body: dict = Body(...)):
     try:
@@ -608,7 +872,9 @@ def flow():
     # state rows below: cached by a cheap signature (large libraries: ~0.9 s -> a few ms);
     # the cleanup folder is read from disk, so the cache also expires after a minute
     slot = cache_slot("flow")
-    sig = tuple(con.execute(_FLOW_SIG).fetchone()) + (get_prefs(con).get("suggest_min_score"), _src_key())
+    pr = get_prefs(con)
+    sig = tuple(con.execute(_FLOW_SIG).fetchone()) + (pr.get("suggest_min_score"), _src_key(),
+                                                      tuple(v for k, v in sorted(pr.items()) if k.startswith("fail_")))
     hit = slot.get("v")
     if hit and hit[0] == sig and time.time() - hit[1] < 60:
         return hit[2]
@@ -740,13 +1006,15 @@ _preview_counter = [0]
 
 
 @app.get("/api/preview/{fid}")
-def preview(fid: int, v: str = ""):
+def preview(fid: int, v: str = "", size: str = ""):
     """Medium preview. The UI adds ?v=<content hash>: only such a URL may be cached for good,
-    so after replace / undo the new content gets a new URL."""
+    so after replace / undo the new content gets a new URL. size=m: phone size (1280 px, the
+    swipe view - less data over mobile networks)."""
     r = _file_row(fid)
     if not r["sha256"]:
         raise HTTPException(404)
-    p = settings.previews_dir / r["sha256"][:2] / f"{r['sha256']}.webp"
+    small = size == "m"
+    p = (settings.previews_dir / "m" if small else settings.previews_dir) / r["sha256"][:2] / f"{r['sha256']}.webp"
     if not p.exists():
         src = abs_path(r["path"])
         if r["status"] != "present" or not src.exists():
@@ -754,7 +1022,7 @@ def preview(fid: int, v: str = ""):
         with _preview_lock:
             if not p.exists():
                 try:
-                    imaging.render_preview(str(src), str(p))
+                    imaging.render_preview(str(src), str(p), 1280 if small else 2048)
                 except Exception:   # undecodable original: the UI shows its placeholder
                     p.unlink(missing_ok=True)
                     raise HTTPException(415, tr("main.not_displayable"))
@@ -1618,6 +1886,23 @@ def album_naming_put(aid: int, body: dict = Body(...)):
     return _export_call(album_export.names_preview, aid, None)
 
 
+@app.get("/api/albums/{aid}/export-options")
+def album_options_get(aid: int):
+    """Export options of this album (HEIC -> JPEG, smaller, without GPS); copies only."""
+    from . import album_export
+    if not get_con().execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    return album_export.options_info(get_con(), aid)
+
+
+@app.put("/api/albums/{aid}/export-options")
+def album_options_put(aid: int, body: dict = Body(...)):
+    from . import album_export
+    if not get_con().execute("SELECT 1 FROM st.albums WHERE id=?", (aid,)).fetchone():
+        raise HTTPException(404)
+    return _export_call(album_export.save_options, aid, body.get("options") or {})
+
+
 @app.post("/api/albums/{aid}/naming/preview")
 def album_naming_preview(aid: int, body: dict = Body(...)):
     """Live preview of a naming that is not saved yet."""
@@ -1721,14 +2006,15 @@ def suggest_start():
 @app.get("/api/suggest")
 @filtered("items")
 def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person: int | None = None,
-                 offset: int = 0, limit: int = 5000):
+                 offset: int = 0, limit: int = 5000, level: str = ""):
     shas = faces.person_shas(get_con(), person) if person else None
     r = suggest.compute(norm_rel(folder) if folder else None, shas)
     wa = r.pop("whatsapp")
     if cat == "whatsapp":
         items = [i for i in wa if not sub or i["sub"] == sub]
     else:
-        items = [i for i in r["items"] if not cat or i["category"] == cat]
+        items = [i for i in r["items"] if (not cat or i["category"] == cat)
+                 and (not level or i.get("level") == level)]
     return {**r, "total": len(items), "items": items[offset: offset + limit]}
 
 
@@ -1737,7 +2023,7 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
                 sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
                 limit: int | None = None, kept: bool = False, noalbum: bool = False, year: str = "",
-                event: int | None = None, place: str = "", scene: str = ""):
+                event: int | None = None, place: str = "", scene: str = "", inbox: bool = False):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
     'reviewed' flag and not in one of the two review basket columns).
@@ -1765,6 +2051,10 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
     binned = bins.paths(con)
     items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
     items = _review_more_filters(con, items, kept, noalbum, year, event, place, scene)
+    if inbox:                                                         # inbox: new since last time
+        from . import inbox as inbox_
+        newp = inbox_.new_paths(con)
+        items = [f for f in items if f["path"] in newp]
     mcounts = sources.media_counts(items)
     items = [f for f in items if sources.media_ok(f)]
     total_all = len(items)

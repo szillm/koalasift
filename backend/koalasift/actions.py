@@ -187,6 +187,13 @@ def _move(src_rel: str, dst_rel: str, allowed: set[str]) -> None:
         raise ActionError(M("actions.source_missing", path=src_rel))
     if os.path.lexists(dst):
         raise ActionError(M("actions.target_exists", path=dst_rel))
+    lib = library_of(src_rel)
+    if lib is not None and lib.kind == "webdav":   # on the server first, then the same in the mirror
+        from . import webdav
+        try:
+            webdav.remote_move(lib, src_rel, dst_rel)
+        except webdav.DavError as e:
+            raise ActionError(raw_message(e)) from None
     _mkdirs(posixpath.dirname(dst_rel))
     os.rename(src, dst)  # same file system: atomic, keeps owner, mode, mtime
     _fsync_dir(dst.parent)
@@ -453,6 +460,8 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
         raise ActionError(M("actions.file_not_found"))
     b, c = files[broken_id], files[cand_id]
     _check_actionable(b, replace=True)
+    if getattr(library_of(b["path"]), "kind", "") == "webdav":
+        raise ActionError(M("actions.replace_webdav"))
     archive = is_preserved(library_of(b["path"]))
     if c["status"] != "present" or not c.get("included"):
         raise ActionError(M("actions.replacement_unavailable"))
@@ -683,9 +692,23 @@ def undo_action(action_id: int) -> dict:
         a = con.execute("SELECT * FROM st.actions WHERE id=?", (action_id,)).fetchone()
         if not a:
             raise ActionError(M("actions.action_not_found"))
-        if a["status"] != "done" or a["kind"] not in ("move", "replace", "reset", "organize"):
+        if a["status"] != "done" or a["kind"] not in ("move", "replace", "reset", "organize", "redate"):
             raise ActionError(M("actions.cannot_undo"))
         extra = json.loads(a["extra"] or "{}")
+        if a["kind"] == "redate":  # capture date: the old modification time comes back
+            from . import dates
+            uid = _plan(con, a["batch_id"], "undo", a["src"], None,
+                        M("actions.undo_reason", id=str(action_id)), {"undo_of": action_id}, undo_of=action_id)
+            try:
+                guard_write(a["src"], None)
+                dates.undo_mtime(con, dict(a), extra)
+            except Exception as e:
+                _finish(con, uid, "failed", raw_message(e))
+                raise ActionError(raw_message(e))
+            with tx(con):
+                con.execute("UPDATE st.actions SET status='undone' WHERE id=?", (action_id,))
+            _finish(con, uid, "done")
+            return {"ok": True}
         if a["kind"] == "reset":   # review reset: only flags, no files
             from . import review_state
             uid = _plan(con, a["batch_id"], "undo", a["src"], None,
@@ -785,7 +808,7 @@ def undo_action(action_id: int) -> dict:
 def undo_batch(batch_id: int) -> dict:
     con = get_con()
     ids = [r[0] for r in con.execute(
-        "SELECT id FROM st.actions WHERE batch_id=? AND status='done' AND kind IN ('move','replace','reset','organize') "
+        "SELECT id FROM st.actions WHERE batch_id=? AND status='done' AND kind IN ('move','replace','reset','organize','redate') "
         "ORDER BY id DESC", (batch_id,))]
     ok, errors = 0, []
     for i in ids:
@@ -856,6 +879,8 @@ def purge(paths: list[str], confirm: str, dry_run: bool) -> dict:
                         "file": True})
     for t in targets:
         lib = library_of(t["path"])
+        if lib is not None and lib.kind == "webdav":   # deleting in a cloud: done there, not by KoalaSift
+            raise ActionError(M("actions.purge_webdav", name=lib.name))
         if is_preserved(lib):                 # archive: nothing is ever deleted there
             raise Preserved(M("actions.purge_preserved", name=lib.name))
     if dry_run:

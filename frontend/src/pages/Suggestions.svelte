@@ -21,11 +21,16 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
 
-  const CATS = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'whatsapp']
+  const CATS = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed', 'whatsapp']
+  const LEVELS = ['certain', 'suspect']
+  const FAIL_KEYS = ['fail_blur_certain', 'fail_blur_suspect', 'fail_dark_certain', 'fail_dark_suspect',
+    'fail_bright_certain', 'fail_bright_suspect', 'fail_flat', 'fail_edge']
   const SUBS = ['meme', 'screenshot', 'photo_nofaces', 'photo_people']
   const stored = localStorage.getItem('ks-sugg-cat')
   let cat = $state(CATS.includes(route.params.cat) ? route.params.cat : CATS.includes(stored) ? stored : 'meme')
   let sub = $state(SUBS.includes(route.params.sub) ? route.params.sub : '')
+  let level = $state(LEVELS.includes(route.params.level) ? route.params.level : '')   // failed shots: certain | suspect
+  let failTh = $state(null)
   // WhatsApp cluster without sub filter: grouped by sub group (items come sorted by group)
   const groups = $derived.by(() => {
     if (!data || cat !== 'whatsapp' || sub) return null
@@ -57,20 +62,39 @@
     app.dataVersion
     personFilter.id
     const mv = media.value
-    const c = cat, sb = cat === 'whatsapp' ? sub : ''
+    const c = cat, sb = cat === 'whatsapp' ? sub : '', lv = cat === 'failed' ? level : ''
     storeSet('ks-sugg-cat', c)
     // read `data` untracked: this effect sets it, tracking it made every answer trigger the next request
     untrack(() => { if (data && data._cat !== c) data = null })   // same tab, other sub group: keep the old list until the new one is there
-    api.get(withMedia(withPerson(`/api/suggest?cat=${c}&sub=${sb}`))).then((r) => {
-      if (c !== cat || sb !== (cat === 'whatsapp' ? sub : '') || mv !== media.value) return
+    api.get(withMedia(withPerson(`/api/suggest?cat=${c}&sub=${sb}&level=${lv}`))).then((r) => {
+      if (c !== cat || sb !== (cat === 'whatsapp' ? sub : '') || lv !== (cat === 'failed' ? level : '') || mv !== media.value) return
       const next = { ...r, _cat: c }
       untrack(() => { if (!sameJSON(data, next)) data = next })   // unchanged answer: keep the objects (no re-render)
     })
   })
   let lastMedia = media.value
   $effect(() => { if (media.value !== lastMedia) { lastMedia = media.value; untrack(() => { selected.clear(); open = -1 }) } })
-  function setCat(c) { cat = c; sub = ''; selected.clear(); open = -1 }
+  function setCat(c) { cat = c; sub = ''; level = ''; selected.clear(); open = -1 }
   function setSub(x) { sub = x; selected.clear(); open = -1 }
+  function setLevel(x) { level = x; selected.clear(); open = -1 }
+  $effect(() => {
+    if (cat === 'failed' && !failTh) {
+      api.get('/api/prefs').then((p) => { failTh = Object.fromEntries(FAIL_KEYS.map((k) => [k, p[k]])) })
+    }
+  })
+  async function saveFail() {
+    try {
+      await api.put('/api/prefs', Object.fromEntries(FAIL_KEYS.map((k) => [k, Number(failTh[k])])))
+      toast(t('sugg.fail.saved'), { kind: 'success' })
+      app.dataVersion++
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+  async function resetFail() {
+    const d = { fail_blur_certain: 6, fail_blur_suspect: 12, fail_dark_certain: 0.92, fail_dark_suspect: 0.75,
+      fail_bright_certain: 0.8, fail_bright_suspect: 0.5, fail_flat: 7, fail_edge: 0.3 }
+    failTh = d
+    await saveFail()
+  }
 
   async function loadModels() {
     const ok = await confirmDialog(t('sugg.models_title'), t('sugg.models_confirm', { mb: status.model_mb, url: status.model_url }),
@@ -134,6 +158,14 @@
           <a class="btn small" href={`#/review?cat=whatsapp${sub ? '&sub=' + sub : ''}`} data-testid="wa-review"><Icon name="review" size={16} />{t('sugg.wa.review')}</a>
         </div>
       {/if}
+      {#if cat === 'failed' && data?.counts}
+        <div class="row wrap subs" data-testid="fail-levels">
+          <button class="chip" class:active={!level} onclick={() => setLevel('')} data-testid="fail-level-all">{t('sugg.wa.all')} · {num(data.counts.failed)}</button>
+          {#each LEVELS as x}
+            <button class="chip" class:active={level === x} onclick={() => setLevel(x)} data-testid={`fail-level-${x}`}>{t('sugg.fail.' + x)} · {num(data.counts['failed_' + x])}</button>
+          {/each}
+        </div>
+      {/if}
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
         <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sugg-keep"><Icon name="check" size={18} />{t(binKey('keep', 'to'))}</button>
         <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sugg-remove"><Icon name="cleanup" size={18} />{t(binKey('remove', 'to'))}</button>
@@ -162,7 +194,7 @@
           {/each}
         {:else}
           <JustifiedGrid items={data?.items ?? []} {selected} groupByDate={false} onopen={(i) => (open = i)}>
-            {#snippet badge(it)}{#if cat !== 'whatsapp'}<span class="score">{Math.round(it.score * 100)}</span>{:else if it.likely}<span class="score" title={t('sugg.wa.likely')}>?</span>{/if}{/snippet}
+            {#snippet badge(it)}{#if it.level}<span class="score lvl" class:certain={it.level === 'certain'} data-testid="fail-badge">{t('sugg.fail.' + it.level)}</span>{:else if cat !== 'whatsapp'}<span class="score">{Math.round(it.score * 100)}</span>{:else if it.likely}<span class="score" title={t('sugg.wa.likely')}>?</span>{/if}{/snippet}
           </JustifiedGrid>
         {/if}
       {/if}
@@ -187,6 +219,20 @@
         {/if}
         <div class="small muted">{t('sugg.scope_note')}</div>
       {/if}
+      {#if cat === 'failed' && failTh}
+        <details class="failth" data-testid="fail-thresholds">
+          <summary>{t('sugg.fail.thresholds')}</summary>
+          <p class="small muted">{t('sugg.fail.thresholds_note')}</p>
+          {#each FAIL_KEYS as k}
+            <label class="kv"><span>{t('sugg.fail.' + k)}</span>
+              <input type="number" step="any" min="0" bind:value={failTh[k]} data-testid={`fail-${k}`} /></label>
+          {/each}
+          <div class="row">
+            <button class="btn small primary" onclick={saveFail} data-testid="fail-save">{t('common.save')}</button>
+            <button class="btn small" onclick={resetFail} data-testid="fail-reset">{t('sugg.fail.reset')}</button>
+          </div>
+        </details>
+      {/if}
     </aside>
   </div>
 </div>
@@ -200,7 +246,7 @@
         {#if f.sub}
           <div><b>WhatsApp</b> · {t('sugg.wa.sub.' + f.sub)}{#if f.likely} ({t('sugg.wa.likely')}){/if}</div>
         {:else}
-          <div><b>{t('sugg.cat.' + f.category)}</b> · {Math.round(f.score * 100)} %</div>
+          <div><b>{t('sugg.cat.' + f.category)}</b> · {f.level ? t('sugg.fail.' + f.level) : Math.round(f.score * 100) + ' %'}</div>
         {/if}
         <ul>{#each f.reasons as r}<li>{r}</li>{/each}</ul>
       </div>
@@ -220,6 +266,11 @@
   .bar { margin-bottom: 8px; }
   .score { position: absolute; right: 6px; bottom: 6px; background: rgba(10, 11, 12, .75); color: var(--ks-text); font-size: .72rem;
     padding: 1px 6px; border-radius: 999px; }
+  .lvl { background: rgba(140, 100, 0, .85); }
+  .lvl.certain { background: rgba(150, 30, 30, .85); }
+  .failth summary { cursor: pointer; font-weight: 600; }
+  .failth .kv { align-items: center; margin: 4px 0; }
+  .failth input { width: 80px; }
   .side { position: sticky; top: 12px; display: flex; flex-direction: column; gap: 10px; }
   .side h2 { font-size: 1.05rem; margin: 0; }
   .kv { display: flex; justify-content: space-between; gap: 10px; font-size: .92rem; color: var(--text-2); }

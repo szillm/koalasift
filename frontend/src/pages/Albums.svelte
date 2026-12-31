@@ -18,6 +18,7 @@
   import FolderBrowser from '../components/FolderBrowser.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
   import NamingEditor from '../components/NamingEditor.svelte'
+  import ExportOptions from '../components/ExportOptions.svelte'
   import Filmstrip from '../components/Filmstrip.svelte'
   import { countMedia, media, mediaOk } from '../lib/media.svelte.js'
   import { storeSet } from '../lib/storage.js'
@@ -93,14 +94,14 @@
 
   // ---- export as folders
   let exp = $state(null)
-  let ecfg = $state({ path: '', sub: '', prefix: false })
+  let ecfg = $state({ path: '', sub: '', prefix: false, target: 'folder', webdav_url: '', webdav_user: '', webdav_password: '' })
   let eplan = $state(null)
   let ebusy = $state(false)
   let eerr = $state('')
   $effect(() => {
     app.dataVersion
     if (id) return
-    api.get('/api/album-export').then((r) => { exp = r; ecfg = { ...r.config } }).catch(() => {})
+    api.get('/api/album-export').then((r) => { exp = r; ecfg = { webdav_password: '', ...r.config } }).catch(() => {})
   })
   async function saveExport() {
     eerr = ''
@@ -155,6 +156,22 @@
   // ---- file names of the exported copies of this album (saved with the album)
   let naming = $state(null)
   let namingInfo = $state(null)
+  let eopts = $state(null)
+  let eoptsInfo = $state(null)
+  let lastOptsId = null
+  $effect(() => {
+    if (id && id !== lastOptsId) {
+      lastOptsId = id; eopts = null
+      api.get(`/api/albums/${id}/export-options`).then((r) => { eoptsInfo = r; eopts = { ...r.options } }).catch(() => {})
+    }
+  })
+  async function saveOpts() {
+    try {
+      eoptsInfo = await api.put(`/api/albums/${id}/export-options`, { options: eopts })
+      eopts = { ...eoptsInfo.options }
+      toast(t('exportopts.saved'), { kind: 'success' })
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
   let lastNamingId = null
   $effect(() => {
     if (id && id !== lastNamingId) {
@@ -282,6 +299,17 @@
           {#if namingInfo?.folder}<span class="small muted">{t('naming.folder', { folder: namingInfo.folder })}</span>{/if}
         </div>
       </section>
+      {#if eopts}
+        <section class="card namingcard" data-testid="album-exportopts">
+          <h2>{t('exportopts.title')}</h2>
+          <ExportOptions bind:value={eopts} />
+          <div class="row">
+            <button class="btn primary" onclick={saveOpts} data-testid="eo-save">{t('common.save')}</button>
+            {#if eoptsInfo?.changed}<span class="small" data-testid="eo-changed">{t('exportopts.changed')}</span>
+              <button class="btn" onclick={newFolder} data-testid="eo-new-folder">{t('naming.new_folder')}</button>{/if}
+          </div>
+        </section>
+      {/if}
     </div>
   {/if}
   {#if album && open >= 0 && (manual ? album.items : shown)[open]}
@@ -319,8 +347,19 @@
       <div class="ecols">
         <div class="col">
           <div class="small muted">{t('export.target')}</div>
+          <div class="row" data-testid="export-target">
+            <label class="row check"><input type="radio" bind:group={ecfg.target} value="folder" data-testid="export-target-folder" />{t('webdav.target_folder')}</label>
+            <label class="row check"><input type="radio" bind:group={ecfg.target} value="webdav" data-testid="export-target-webdav" />{t('webdav.target_webdav')}</label>
+          </div>
+          {#if ecfg.target === 'webdav'}
+            <label class="field">{t('webdav.url')}<input bind:value={ecfg.webdav_url} data-testid="export-webdav-url" /></label>
+            <label class="field">{t('webdav.user')}<input bind:value={ecfg.webdav_user} autocomplete="off" data-testid="export-webdav-user" /></label>
+            <label class="field">{ecfg.has_password ? t('webdav.password_new') : t('webdav.password')}<input type="password" bind:value={ecfg.webdav_password} autocomplete="new-password" data-testid="export-webdav-password" /></label>
+            <div class="small muted">{t('webdav.export_hint')}</div>
+          {:else}
           <FolderBrowser bind:value={ecfg.path} />
           <div class="small path" data-testid="export-path">{ecfg.path || '–'}</div>
+          {/if}
         </div>
         <div class="col">
           <label class="field">{t('export.sub')}
@@ -329,7 +368,7 @@
             </select>
           </label>
           <label class="row check"><input type="checkbox" bind:checked={ecfg.prefix} data-testid="export-prefix" />{t('export.prefix')}</label>
-          <div class="row"><button class="btn" onclick={saveExport} disabled={!ecfg.path} data-testid="export-save">{t('common.save')}</button></div>
+          <div class="row"><button class="btn" onclick={saveExport} disabled={ecfg.target === 'webdav' ? !ecfg.webdav_url : !ecfg.path} data-testid="export-save">{t('common.save')}</button></div>
         </div>
       </div>
       {#if eerr}<div class="small err" data-testid="export-error">{eerr}</div>{/if}
@@ -348,12 +387,16 @@
             · {t('export.p_unchanged', { n: num(eplan.counts.unchanged) })}
             {#if eplan.counts.deleted || eplan.counts.modified} · {t('export.p_respected', { d: num(eplan.counts.deleted), m: num(eplan.counts.modified) })}{/if}</div>
           {#if !eplan.enough_space}<div class="err small">{t('export.no_space')}</div>{/if}
+          {#if eplan.counts.converted || eplan.counts.opts_skipped}<div class="small" data-testid="export-plan-converted">
+            {t('exportopts.p_converted', { n: num(eplan.counts.converted) })}{#if eplan.counts.opts_skipped} · {t('exportopts.p_skipped', { n: num(eplan.counts.opts_skipped) })}{/if}</div>{/if}
           {#if eplan.counts.companions || eplan.counts.conflicts}<div class="small">
             {#if eplan.counts.companions}<span data-testid="export-plan-companions">{t('export.p_companions', { n: num(eplan.counts.companions) })}</span>{/if}
             {#if eplan.counts.conflicts} · <span data-testid="export-plan-conflicts">{t('export.p_conflicts', { n: num(eplan.counts.conflicts) })}</span>{/if}</div>{/if}
           <ul class="small" data-testid="export-plan-albums">
             {#each eplan.albums as a}<li>{a.folder}/ – {t('export.p_album', { n: num(a.pictures), new: num(a.new) })}
               {#if a.naming_changed}<span class="badge warn" data-testid="export-plan-naming-changed">{t('naming.changed_short')}</span>{/if}
+              {#if a.options && a.options.preset !== 'original'}<span class="badge" data-testid="export-plan-options">{t('exportopts.preset_' + a.options.preset)}</span>{/if}
+              {#if a.options_changed}<span class="badge warn" data-testid="export-plan-options-changed">{t('exportopts.changed_short')}</span>{/if}
               {#if a.names.length}<ul class="mono" data-testid="export-plan-names">{#each a.names as nm}<li class:conflict={nm.conflict}>{nm.rel.split('/').pop()}{#if nm.conflict} <span class="badge warn">{t('naming.conflict')}</span>{/if}</li>{/each}</ul>{/if}
             </li>{/each}
           </ul>

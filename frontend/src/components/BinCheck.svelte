@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { backupNote } from '../lib/backup.js'
   // "Check": both basket columns side by side to scroll through. Pictures move to the
   // other column with the arrow button or by dragging (several at once when selected).
   // Click selects, double click opens the big view. The "To remove" column is then moved to the
@@ -44,7 +45,7 @@
     if (!ids.length) return
     const prot = bins.remove.filter((f) => sel.remove.has(f.id) && f.protected).length
     const ok = await confirmDialog(t('bins.apply_title'), t('bins.apply_confirm', { n: num(ids.length), c: cleanupDir() }) +
-      (prot ? '\n\n' + t('bins.apply_protected', { n: prot }) : '') + scopeNote(), { okLabel: t('bins.apply'), danger: true })
+      (prot ? '\n\n' + t('bins.apply_protected', { n: prot }) : '') + scopeNote() + (await backupNote()), { okLabel: t('bins.apply'), danger: true })
     if (!ok) return
     await perform((api) => api.post('/api/bins/apply', { ids }), { onDone: () => sel.remove.clear() })
     onchange()

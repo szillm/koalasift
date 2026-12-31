@@ -148,6 +148,10 @@ CREATE TABLE IF NOT EXISTS scope (
     role TEXT
 ) WITHOUT ROWID;
 
+CREATE TABLE IF NOT EXISTS heartbeat (        -- container numbers of the worker for the statistics
+    name TEXT PRIMARY KEY, at REAL, data TEXT
+);
+
 CREATE TABLE IF NOT EXISTS jobs (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,                 -- list | scan
@@ -334,6 +338,25 @@ CREATE TABLE IF NOT EXISTS st.library_items (   -- every copy written into a lib
     UNIQUE (library_id, sha)
 );
 CREATE INDEX IF NOT EXISTS st.library_items_src ON library_items(library_id, src_path);
+CREATE TABLE IF NOT EXISTS st.credentials (     -- logins (WebDAV, backup service): password encrypted, see secretbox.py
+    key TEXT PRIMARY KEY,                   -- "backup" | "source:<id>" | "target:<name>"
+    user TEXT,
+    blob TEXT,
+    at REAL
+);
+CREATE TABLE IF NOT EXISTS st.date_fixes (     -- corrected capture dates, see dates.py
+    sha TEXT PRIMARY KEY,                   -- content hash (survives moves)
+    path TEXT,
+    old TEXT,                               -- date read from the file (first correction)
+    new TEXT NOT NULL,
+    how TEXT,                               -- name | shift | set
+    at REAL,
+    action_id INTEGER                       -- "redate" action if the original's mtime was set
+);
+CREATE TABLE IF NOT EXISTS st.stats_history (   -- one snapshot of the statistics per day, see stats.py
+    day TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS st.occ_pending (
     path TEXT PRIMARY KEY,
     added_at REAL NOT NULL
@@ -363,9 +386,18 @@ MIGRATIONS = [
     ("st", "sources", "mode_own", "INTEGER"),
     ("st", "albums", "naming", "TEXT"),          # file names of the album export (naming.py, JSON)
     ("st", "albums", "naming_used", "TEXT"),     # naming of the copies written last (a change is shown)
+    ("st", "albums", "export_opts", "TEXT"),     # export options (exportopts.py, JSON)
+    ("st", "albums", "export_opts_used", "TEXT"),  # options of the copies written last
     ("st", "albums", "export_dir", "TEXT"),      # folder chosen with "export into a new folder"
     ("st", "albums", "keyslot", "INTEGER"),      # shortcut 1-9 in the album sidebar (NULL = none)
     ("st", "album_export_items", "kind", "TEXT NOT NULL DEFAULT 'main'"),   # main | companion
+    ("main", "files", "added_at", "REAL"),
+    ("main", "files", "q_luma", "REAL"),        # failed shots (failed.py): mean brightness 0-255, -1 = not readable
+    ("main", "files", "q_dark", "REAL"),        # ... share of almost black pixels
+    ("main", "files", "q_bright", "REAL"),      # ... share of almost white pixels
+    ("main", "files", "q_contrast", "REAL"),    # ... standard deviation of the brightness
+    ("main", "files", "q_edge", "REAL"),        # ... one border band darker than the middle (finger, pocket)       # first found by a scan (inbox "new since last time"); NULL = before 0.14
+    ("st", "libraries", "export_opts", "TEXT"),  # export options of the library copies (exportopts.py)
     ("st", "libraries", "naming", "TEXT"),       # file names of the curated library (naming.py, JSON)  # 1 = own mode (kept when the work mode is switched), 0 = follows, NULL = before 0.12
 ]
 

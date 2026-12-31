@@ -35,6 +35,7 @@ import time
 from .db import get_con, get_prefs, set_prefs, tx
 from .i18n import M
 from .i18n import render as tr_render
+from . import exportopts as EO
 from . import naming as NM
 from .library import (LibraryError, _companions, _copy, _copy_state, _event_of, _journal, _owner_of, _persons,
                       clean_name, person_folder, render)
@@ -47,10 +48,38 @@ class ExportError(LibraryError):
     """Messages are i18n markers (M())."""
 
 
+WEBDAV_KEY = "target:album"
+
+
 def config(con=None) -> dict:
-    p = get_prefs(con or get_con())
-    return {"path": p.get("album_export_path") or "", "sub": p.get("album_export_sub") or "",
-            "prefix": bool(p.get("album_export_prefix"))}
+    con = con or get_con()
+    p = get_prefs(con)
+    url = p.get("album_export_webdav") or ""
+    out = {"path": p.get("album_export_path") or "", "sub": p.get("album_export_sub") or "",
+           "prefix": bool(p.get("album_export_prefix")), "target": "webdav" if url else "folder", "webdav_url": url}
+    if url:
+        r = con.execute("SELECT user, blob FROM st.credentials WHERE key=?", (WEBDAV_KEY,)).fetchone()
+        out.update(webdav_user=r["user"] if r else "", has_password=bool(r and r["blob"]))
+    return out
+
+
+def _staging() -> str:
+    """Local folder where a copy for a WebDAV target is prepared before the upload."""
+    from .config import settings
+    return str(settings.data_dir / "webdav-out")
+
+
+def _remote(cfg: dict):
+    """WebDAV target: (client, {rel lower: size}) of what is on the server, else None."""
+    if cfg.get("target") != "webdav":
+        return None
+    from . import webdav
+    try:
+        c = webdav.client_for(WEBDAV_KEY, cfg["webdav_url"])
+        have = {e["rel"].lower(): e["size"] for e in c.walk("") if not e["dir"]}
+    except webdav.DavError as e:
+        raise ExportError(str(e)) from None
+    return c, have
 
 
 def _source_of(path: str):
@@ -86,6 +115,28 @@ def validate_path(path: str) -> str:
 def save(data: dict) -> dict:
     con = get_con()
     cur = config(con)
+    target = data.get("target", cur["target"])
+    if target == "webdav":                 # export into a cloud folder (upload with verification)
+        from . import webdav
+        sub = data.get("sub", cur["sub"]) or ""
+        if sub not in SUBS:
+            raise ExportError(M("export.bad_sub"))
+        url = data.get("webdav_url") or cur.get("webdav_url") or ""
+        try:
+            url = webdav.check_url(url)
+            if data.get("webdav_password") or data.get("webdav_user") is not None:
+                webdav.save_cred(WEBDAV_KEY, data.get("webdav_user") or "", data.get("webdav_password") or None)
+            webdav.client_for(WEBDAV_KEY, url).test()
+        except webdav.DavError as e:
+            raise ExportError(str(e)) from None
+        os.makedirs(_staging(), exist_ok=True)
+        set_prefs({"album_export_webdav": url, "album_export_path": _staging(), "album_export_sub": sub,
+                   "album_export_prefix": bool(data.get("prefix", cur["prefix"]))}, con)
+        return config(con)
+    if cur.get("webdav_url") and not data.get("path"):    # back from WebDAV: no target until a folder is chosen
+        set_prefs({"album_export_webdav": "", "album_export_path": ""}, con)
+        return config(con)
+    set_prefs({"album_export_webdav": ""}, con)
     path = validate_path(data.get("path") if data.get("path") is not None else cur["path"])
     sub = data.get("sub", cur["sub"]) or ""
     if sub not in SUBS:
@@ -141,6 +192,32 @@ def naming_of(con, aid: int, cfg: dict | None = None) -> dict:
     return NM.normalize({"preset": "nr_original"} if cfg["prefix"] else {})
 
 
+def options_of(con, aid: int) -> dict:
+    """Export options of an album (exportopts.py); default: copies like the originals."""
+    r = con.execute("SELECT export_opts FROM st.albums WHERE id=?", (aid,)).fetchone()
+    return EO.parse(r["export_opts"] if r else None)
+
+
+def save_options(aid: int, data: dict) -> dict:
+    con = get_con()
+    try:
+        o = EO.normalize(data)
+    except EO.OptionsError as e:
+        raise ExportError(str(e)) from None
+    with tx(con):
+        con.execute("UPDATE st.albums SET export_opts=? WHERE id=?", (json.dumps(o, sort_keys=True), aid))
+    return options_info(con, aid)
+
+
+def options_info(con, aid: int) -> dict:
+    """Options of an album, whether copies with other options exist (they stay as they are)."""
+    o = options_of(con, aid)
+    r = con.execute("SELECT export_opts_used FROM st.albums WHERE id=?", (aid,)).fetchone()
+    used = EO.parse(r["export_opts_used"]) if r and r["export_opts_used"] else None
+    has = con.execute("SELECT 1 FROM st.album_export_items WHERE album_id=? AND state='ok' LIMIT 1", (aid,)).fetchone()
+    return {"options": o, "choices": EO.PRESETS, "edges": EO.EDGES, "changed": bool(has) and used is not None and used != o}
+
+
 def save_naming(aid: int, data: dict) -> dict:
     con = get_con()
     try:
@@ -157,7 +234,8 @@ def new_folder(con, aid: int) -> str:
     cfg = config(con)
     a = con.execute("SELECT name FROM st.albums WHERE id=?", (aid,)).fetchone()
     base = clean_name(a["name"]) or f"Album {aid}"
-    used = {r[0].split("/", 1)[0].lower() for r in con.execute("SELECT rel FROM st.album_export_items WHERE root=?", (cfg["path"],))}
+    used = {r[0].split("/", 1)[0].lower() for r in con.execute("SELECT rel FROM st.album_export_items WHERE root=?",
+                                                                  (cfg.get("webdav_url") or cfg["path"],))}
     d, k = base, 2
     while d.lower() in used or os.path.lexists(os.path.join(cfg["path"], d)):
         d = f"{base} ({k})"
@@ -231,6 +309,12 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
     if not cfg["path"]:
         raise ExportError(M("export.not_set"))
     root = cfg["path"]
+    rem = _remote(cfg)
+    if rem:                                # WebDAV target: the server decides what exists
+        root = cfg["webdav_url"]
+        exists = lambda x: x.lower() in rem[1]      # noqa: E731
+    else:
+        exists = lambda x: os.path.lexists(os.path.join(root, x))      # noqa: E731
     albums = con.execute("SELECT id, name FROM st.albums ORDER BY name COLLATE NOCASE, id").fetchall()
     if album_ids:
         want = {int(a) for a in album_ids}
@@ -243,6 +327,8 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
         d = _album_dir(con, a["id"], a["name"], root, used)
         used.add(d.lower())
         c = naming_of(con, a["id"], cfg)
+        o = options_of(con, a["id"])
+        oi = options_info(con, a["id"])
         # copies of this album in its current folder (an older folder after "new folder" does not count)
         have = {r["sha"]: dict(r) for r in con.execute(
             "SELECT * FROM st.album_export_items WHERE album_id=? AND root=? AND kind='main' AND substr(rel, 1, ?) = ?",
@@ -255,7 +341,13 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
         for sha, f in files:
             row = have.get(sha)
             if row:
-                state = row["state"] if row["state"] in ("deleted", "modified") else _copy_state(root, row)
+                if row["state"] in ("deleted", "modified"):
+                    state = row["state"]
+                elif rem:
+                    sz = rem[1].get(row["rel"].lower())
+                    state = "deleted" if sz is None else ("ok" if sz == row["size"] else "modified")
+                else:
+                    state = _copy_state(root, row)
                 if state == "deleted":
                     deleted.append({"id": row["id"], "rel": row["rel"]})
                 elif state == "modified":
@@ -271,27 +363,28 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
                 sub = render("{event}", {"event": tr_render(ev.get("folder_name")) if ev else ""})
             else:
                 sub = ""
-            name = NM.name(f, c, nums[f["id"]], ctx(sha))
+            name = EO.out_name(NM.name(f, c, nums[f["id"]], ctx(sha)), f, o)
             want = posixpath.join(*[x for x in (d, sub, name) if x])
-            rel = NM.unique(want, taken, lambda x: os.path.lexists(os.path.join(root, x)))
+            rel = NM.unique(want, taken, exists)
             taken.add(rel.lower())
             comps = []
             for cp in _companions(f):
-                crel = NM.unique(NM.companion_rel(f["name"], cp, rel), taken, lambda x: os.path.lexists(os.path.join(root, x)))
+                crel = NM.unique(NM.companion_rel(f["name"], cp, rel), taken, exists)
                 taken.add(crel.lower())
                 comps.append({"src": cp, "rel": crel})
             new.append({"album_id": a["id"], "file_id": f["id"], "src": f["path"], "sha": sha, "rel": rel,
-                        "size": f.get("size") or 0, "conflict": rel != want, "companions": comps,
-                        "media": f.get("media") or "image"})
+                        "size": EO.estimate(f, o), "conflict": rel != want, "companions": comps,
+                        "media": f.get("media") or "image", "fx": EO.fx(f), "opts": o,
+                        "converted": EO.needs(f, o), "opts_skipped": EO.skipped(f, o)})
             names.append({"original": f["name"], "rel": rel, "conflict": rel != want})
             n_new += 1
         per_album.append({"id": a["id"], "name": a["name"], "folder": d, "pictures": len(files), "new": n_new,
-                          "naming": c, "naming_changed": _naming_changed(con, a["id"], c), "names": names[:5]})
+                          "options": o, "options_changed": oi["changed"], "naming": c, "naming_changed": _naming_changed(con, a["id"], c), "names": names[:5]})
     try:
-        probe = root
+        probe = cfg["path"]
         while not os.path.exists(probe) and probe != "/":
             probe = os.path.dirname(probe)
-        free = shutil.disk_usage(probe).free
+        free = None if rem else shutil.disk_usage(probe).free     # free space on a server: unknown
     except OSError:
         free = None
     need = sum(n["size"] for n in new)
@@ -301,11 +394,13 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
         for i in range(1, len(parts) + 1):
             k = "/".join(parts[:i])
             folders[k] = folders.get(k, 0) + 1 + len(n["companions"])
-    return {"config": cfg, "new": new, "deleted": deleted, "modified": modified, "albums": per_album,
+    return {"config": cfg, "root": root, "new": new, "deleted": deleted, "modified": modified, "albums": per_album,
             "counts": {"new": len(new), "unchanged": unchanged, "deleted": len(deleted), "modified": len(modified),
                        "albums": len(per_album), "companions": sum(len(n["companions"]) for n in new),
                        "conflicts": sum(1 for n in new if n["conflict"]),
-                       "videos": sum(1 for n in new if n["media"] == "video")},
+                       "videos": sum(1 for n in new if n["media"] == "video"),
+                       "converted": sum(1 for n in new if n["converted"]),
+                       "opts_skipped": sum(1 for n in new if n["opts_skipped"])},
             "bytes": need, "free": free, "enough_space": free is None or free > need * 1.05 + 50 * 1024 * 1024,
             "sample": [n["rel"] for n in new[:samples]],
             "tree": [{"folder": k, "n": v} for k, v in sorted(folders.items())[:200]]}
@@ -323,12 +418,28 @@ def run(dry_run: bool, album_ids: list[int] | None = None) -> dict:
     if not _lock.acquire(blocking=False):
         raise ExportError(M("export.busy"))
     try:
-        root = p["config"]["path"]
-        owner = _owner_of(root)
+        root = p["root"]
+        dav = _remote(p["config"])
+        local = _staging() if dav else root
+        owner = None if dav else _owner_of(root)
+
+        def put(src, rel, fx=None, opts=None, sha=None):
+            """One copy: into the folder, or prepared locally and uploaded with verification."""
+            dst = os.path.join(local, rel)
+            if dav and os.path.lexists(dst):
+                os.unlink(dst)                  # a leftover of an interrupted upload
+            got, size, mtime = (EO.write(src, dst, fx, opts, sha, owner) if fx is not None
+                                else _copy(src, dst, sha, owner))
+            if dav:
+                try:
+                    dav[0].upload(dst, rel, got)
+                finally:
+                    os.unlink(dst)
+            return got, size, mtime
         copied, companions, errors, now = 0, 0, [], time.time()
         for n in p["new"]:
             try:
-                sha, size, mtime = _copy(str(abs_path(n["src"])), os.path.join(root, n["rel"]), n["sha"], owner)
+                sha, size, mtime = put(str(abs_path(n["src"])), n["rel"], n["fx"], n["opts"], n["sha"])
                 with tx(con):
                     con.execute("INSERT INTO st.album_export_items(album_id, sha, src_path, root, rel, copy_sha, size, mtime, "
                                 "state, copied_at) VALUES(?,?,?,?,?,?,?,?,'ok',?)",
@@ -336,16 +447,16 @@ def run(dry_run: bool, album_ids: list[int] | None = None) -> dict:
                 copied += 1
                 for cp in n["companions"]:          # live photo video, sidecars: same new name
                     try:
-                        csha, csize, cmt = _copy(str(abs_path(cp["src"])), os.path.join(root, cp["rel"]), None, owner)
+                        csha, csize, cmt = put(str(abs_path(cp["src"])), cp["rel"])
                         with tx(con):
                             con.execute("INSERT INTO st.album_export_items(album_id, sha, src_path, root, rel, copy_sha, size, "
                                         "mtime, state, kind, copied_at) VALUES(?,?,?,?,?,?,?,?,'ok','companion',?)",
                                         (n["album_id"], n["sha"], cp["src"], root, cp["rel"], csha, csize, cmt, now))
                         companions += 1
-                    except (OSError, FileExistsError) as e:
-                        errors.append({"src": cp["src"], "error": str(e)[:200]})
-            except (OSError, FileExistsError) as e:
-                errors.append({"src": n["src"], "error": str(e)[:200]})
+                    except (OSError, FileExistsError, ValueError) as e:
+                        errors.append({"src": cp["src"], "error": tr_render(str(e))[:200]})
+            except (OSError, FileExistsError, ValueError) as e:
+                errors.append({"src": n["src"], "error": tr_render(str(e))[:200]})
         with tx(con):                       # remember what the user did in the export folder
             for d in p["deleted"]:
                 con.execute("UPDATE st.album_export_items SET state='deleted' WHERE id=?", (d["id"],))
@@ -354,7 +465,8 @@ def run(dry_run: bool, album_ids: list[int] | None = None) -> dict:
         with tx(con):                       # naming of the copies written now (a later change is noticed)
             for al in p["albums"]:
                 if al["new"]:
-                    con.execute("UPDATE st.albums SET naming_used=? WHERE id=?", (json.dumps(al["naming"], sort_keys=True), al["id"]))
+                    con.execute("UPDATE st.albums SET naming_used=?, export_opts_used=? WHERE id=?",
+                                (json.dumps(al["naming"], sort_keys=True), json.dumps(al["options"], sort_keys=True), al["id"]))
         if copied:
             _journal(con, "album_export", None, root, M("export.reason", n=copied, a=p["counts"]["albums"]),
                      {"copied": copied, "errors": len(errors)})
@@ -378,5 +490,5 @@ def status(con=None) -> dict:
     con = con or get_con()
     cfg = config(con)
     r = con.execute("SELECT COUNT(*) n, MAX(copied_at) at FROM st.album_export_items WHERE root=? AND state='ok' AND kind='main'",
-                    (cfg["path"],)).fetchone()
+                    (cfg.get("webdav_url") or cfg["path"],)).fetchone()
     return {"config": cfg, "copies": r["n"], "exported_at": r["at"], "busy": _lock.locked()}

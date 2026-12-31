@@ -16,6 +16,8 @@
   let { ondone } = $props()
   const STEPS = ['welcome', 'source', 'dryrun', 'flow']
   let step = $state(0)
+  let updates = $state(true)       // notice about new versions (asked on a new installation)
+  let autoScan = $state(app.me?.auto_scan ?? true)   // scheduled scan for the inbox
   let src = $state({ name: '', kind: 'folder', path: app.me?.suggested_source || '', nc_user: '', role: 'original', writable: true,
     mode: 'preserve' })   // new installations: the safer mode is preselected
   let browse = $state(false)
@@ -52,7 +54,8 @@
   async function finish(startListing) {
     busy = true
     try {
-      await api.put('/api/prefs', { wizard_done: true, dry_run: dry })
+      // version notice and scheduled scan: only when the step with the question was shown
+      await api.put('/api/prefs', { wizard_done: true, dry_run: dry, ...(step >= 2 ? { update_check: updates ? 'on' : 'off', auto_scan: autoScan } : {}) })
       app.me = await api.get('/api/me')
       if (startListing) {
         await api.post('/api/jobs/list')
@@ -129,6 +132,8 @@
       {#if added}<div class="note small" data-testid="wizard-added"><Icon name="check" size={16} />{t('wizard.added', { name: added.name, n: num(added.files || 0) })}</div>{/if}
       <p>{t('wizard.dry_text')}</p>
       <label class="row big"><input type="checkbox" bind:checked={dry} data-testid="wizard-dry" /><b><Term term="dry_run">{t('settings.dry_run')}</Term></b></label>
+      <label class="row"><input type="checkbox" bind:checked={autoScan} data-testid="wizard-autoscan" />{t('wizard.autoscan')}</label>
+      <label class="row"><input type="checkbox" bind:checked={updates} data-testid="wizard-updates" />{t('wizard.updates')}</label>
       <div class="end">
         <button class="btn primary" onclick={() => (step = 3)} data-testid="wizard-next">{t('common.next')}</button>
       </div>

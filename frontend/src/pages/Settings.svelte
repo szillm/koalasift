@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import SettingsExtra from '../components/SettingsExtra.svelte'
   import SourceLink from '../components/SourceLink.svelte'
   import Term from '../components/Term.svelte'
   import { t } from '../lib/i18n.js'
@@ -112,6 +113,8 @@
       <h2>{t('settings.language')}</h2>
       <div class="row-lang"><LangSwitch /><span class="small muted">{t('settings.language_hint')}</span></div>
     </section>
+    <SettingsExtra />
+
     <section class="card block" data-testid="settings-events">
       <h2>{t('settings.events_title')}</h2>
       <label class="field">{t('settings.events_gap')}

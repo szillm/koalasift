@@ -23,6 +23,12 @@
     api.get('/api/stats').then((r) => { s = r; app.stats = r; err = '' }).catch((e) => (err = e.message))
     api.get('/api/flow').then((r) => (flow = r)).catch(() => {})
   })
+  // inbox "X neu" and the one-time question about the version notice (existing installations)
+  let inboxN = $state(null)
+  $effect(() => { app.dataVersion; api.get('/api/inbox/count').then((r) => (inboxN = r.n)).catch(() => {}) })
+  async function setUpdates(v) {
+    try { await api.put('/api/prefs', { update_check: v }); if (app.me) app.me.update_check = v } catch (e) { /* ignore */ }
+  }
   const wm = $derived(app.me?.work_mode || 'cleanup')
   const pct = (a, b) => (b ? Math.min(100, Math.round((a / b) * 100)) : 0)
 </script>
@@ -39,6 +45,16 @@
     {#if accessN}
       <a class="card occ" href="#/folders" data-testid="dash-access"><Icon name="warn" /> {t('dash.access', { n: num(accessN) })} <b>{t('dash.access_link')}</b></a>
     {/if}
+    {#if app.me && !app.me.update_check}
+      <div class="card ask" data-testid="dash-update-ask">
+        <div><b>{t('updates.ask_title')}</b><div class="small muted">{t('updates.ask_text')}</div></div>
+        <button class="btn primary" onclick={() => setUpdates('on')} data-testid="dash-update-on">{t('updates.ask_yes')}</button>
+        <button class="btn" onclick={() => setUpdates('off')} data-testid="dash-update-off">{t('updates.ask_no')}</button>
+      </div>
+    {/if}
+    <a class="card inbox" href="#/inbox" data-testid="dash-inbox"><Icon name="inbox" />
+      <span><b data-testid="dash-inbox-n">{inboxN == null ? '…' : t('inbox.n_new', { n: num(inboxN) })}</b> · {t('inbox.dash')}</span>
+      <span class="small muted">{app.me?.auto_scan ? t('inbox.dash_auto') : t('inbox.dash_manual')}</span></a>
     <section class="modes" data-testid="dash-modes" aria-label={t('workmode.label')}>
       {#each MODES as m}
         <button class="mcard" class:on={wm === m} aria-pressed={wm === m} onclick={() => setWorkMode(m)} data-testid={`dash-mode-${m}`}>
@@ -111,6 +127,10 @@
 </div>
 
 <style>
+  .ask { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; }
+  .ask > div { flex: 1; min-width: 220px; }
+  .card.inbox { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; color: var(--text); }
+  .card.inbox:hover { text-decoration: none; }
   .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 16px; }
   .mcard { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;
     color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }

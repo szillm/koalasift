@@ -19,9 +19,10 @@ import time
 from collections import defaultdict
 
 import numpy as np
+from PIL import Image
 
 from . import access, imaging, sources
-from .i18n import MARK, M
+from .i18n import MARK, M, render
 from .config import COMPANION_EXTS, IMAGE_EXTS, VIDEO_EXTS, settings
 from .db import get_con, get_prefs, i64_to_u64, init_db, set_prefs, tx, u64_to_i64
 from .paths import abs_path, cleanup_root, norm_rel
@@ -220,6 +221,33 @@ def _list_lib(lib, col, stats: dict, children: dict, progress=None) -> int:
     return seen
 
 
+def _sync_webdav(job: Job, download: bool) -> None:
+    """WebDAV sources: folder tree (listing) or new/changed files of the selected folders (scan)
+    into the local mirror. A server that cannot be reached is noted, the rest goes on."""
+    libs = [lib for lib in sources.libraries() if lib.kind == "webdav"]
+    if not libs:
+        return
+    from . import webdav
+    prefs = get_prefs(job.con)
+    modes, roles = load_rules(job.con)
+
+    def included(folder: str) -> bool:          # the same folder rules as the scan
+        return bool(effective(folder, modes, roles)[0])
+    limit = int(float(prefs.get("webdav_cache_gb") or 50) * 1e9)
+    for lib in libs:
+        job.update(force=True, phase=M("webdav.phase_list", name=lib.name))
+        try:
+            if download:
+                r = webdav.sync_source(lib, included, job, limit)
+                log.info("webdav %s: %s downloaded, %s removed from the mirror, %s errors", lib.name,
+                         r["downloaded"], r["removed"], r["errors"])
+            else:
+                webdav.mirror_tree(lib)
+        except webdav.DavError as e:
+            log.warning("webdav %s: %s", lib.name, render(str(e)))
+            job.update(force=True, message=M("webdav.sync_failed", name=lib.name))
+
+
 def run_list(job: Job) -> None:
     """Fast directory listing: image count and size per folder. No hashing."""
     con = job.con
@@ -227,6 +255,7 @@ def run_list(job: Job) -> None:
     children: dict[str, list[str]] = defaultdict(list)
     seen = 0
     job.update(force=True, phase=M("worker.phase_listing"))
+    _sync_webdav(job, download=False)
     libs = settings.libraries
     offline = [lib for lib in libs if not sources.online(lib)]     # keep what we know about them
     col = access.Collector("list")
@@ -355,6 +384,7 @@ def run_scan(job: Job) -> None:
     con = job.con
     prefs = get_prefs(con)
     job.update(force=True, phase=M("worker.phase_finding"))
+    _sync_webdav(job, download=True)
     col = access.Collector("scan")
     found = list(_walk_scope(job, col))
     with tx(con):
@@ -374,10 +404,10 @@ def run_scan(job: Job) -> None:
             if r is None:
                 ext = os.path.splitext(path)[1].lower()
                 con.execute(
-                    "INSERT INTO files(path, folder, name, ext, size, mtime, companion, status, media) "
-                    "VALUES(?,?,?,?,?,?,?, 'present', ?)",
+                    "INSERT INTO files(path, folder, name, ext, size, mtime, companion, status, media, added_at) "
+                    "VALUES(?,?,?,?,?,?,?, 'present', ?, ?)",
                     (path, posixpath.dirname(path), posixpath.basename(path),
-                     ext, size, mtime, comp, "video" if ext in VIDEO_EXTS else "image"))
+                     ext, size, mtime, comp, "video" if ext in VIDEO_EXTS else "image", time.time()))
                 todo.append((path, size))
             else:
                 changed = r["size"] != size or abs(r["mtime"] - mtime) > 1e-3
@@ -415,6 +445,8 @@ def run_scan(job: Job) -> None:
                    message=M("worker.recheck_message", n=len(recheck)))
         _analyze_all(job, [(p, s) for p, s, _ in recheck], prefs,
                      recheck_cam={p: c for p, _, c in recheck})
+    job.update(force=True, phase=M("worker.phase_quality"))
+    backfill_quality(con, job)
     job.update(force=True, phase=M("worker.phase_similar"))
     compute_similar(con, job)
     job.update(force=True, phase=M("worker.phase_replacements"), done=0, total=0)
@@ -472,7 +504,8 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
                         "integrity", "severity", "analysis_ver", "integrity_detail",
                         "gray_fraction", "intact_fraction",
                         "sharpness", "jpeg_quality", "bpp", "thumb", "error",
-                        "media", "duration", "fps", "codec", "vhash", "vhash_ver", "lat", "lon"]
+                        "media", "duration", "fps", "codec", "vhash", "vhash_ver", "lat", "lon",
+                        "q_luma", "q_dark", "q_bright", "q_contrast", "q_edge"]
                 res.setdefault("media", "image")
                 vals = [res.get(c) for c in cols]
                 con.execute(
@@ -548,6 +581,29 @@ def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
 
 
 # ---------------------------------------------------------------- similarity
+def backfill_quality(con, job: Job | None = None) -> int:
+    """Brightness numbers for failed shots of pictures analysed before 0.14, read from their
+    thumbnails (fast, the originals are not opened)."""
+    rows = con.execute("SELECT id, thumb FROM files WHERE status='present' AND media='image' AND q_luma IS NULL "
+                       "AND thumb IS NOT NULL AND scanned_at IS NOT NULL").fetchall()
+    done = 0
+    for i in range(0, len(rows), 500):
+        out = []
+        for r in rows[i:i + 500]:
+            try:
+                with Image.open(settings.thumbs_dir / r["thumb"]) as im:
+                    g = np.asarray(im.convert("L"))
+                out.append((*imaging.quality_stats(g).values(), r["id"]))
+            except Exception:
+                out.append((-1.0, None, None, None, None, r["id"]))   # unreadable thumbnail: not tried again
+        with tx(con):
+            con.executemany("UPDATE files SET q_luma=?, q_dark=?, q_bright=?, q_contrast=?, q_edge=? WHERE id=?", out)
+        done += len(out)
+        if job:
+            job.checkpoint()
+    return done
+
+
 def compute_similar(con, job: Job | None = None) -> None:
     """Store pairs with pHash distance <= SIM_MAX_PDIST for files not yet compared.
     Pictures are compared with pictures only; videos with videos by their frame hashes."""
@@ -864,11 +920,25 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _on_sigterm)
     from .models import open_perms
     open_perms()
-    log.info("worker ready, waiting for jobs (nothing runs automatically)")
+    log.info("worker ready, waiting for jobs (only the scheduled scan runs by itself, if switched on)")
+    next_check = 0.0
     while True:
         try:
             row = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
             if not row:
+                if time.time() >= next_check:          # scheduled incremental scan (inbox.py), checked twice a minute
+                    next_check = time.time() + 30
+                    try:
+                        from .inbox import maybe_queue
+                        maybe_queue(con)
+                    except Exception:
+                        log.exception("scheduled scan check failed")
+                    try:                               # statistics: own container numbers, daily snapshot
+                        from . import stats
+                        stats.heartbeat(con, "worker")
+                        stats.snapshot(con)
+                    except Exception:
+                        log.exception("statistics update failed")
                 time.sleep(1.0)
                 continue
         except Shutdown:
