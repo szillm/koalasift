@@ -4,7 +4,7 @@
 album export. Run after `tests/e2e_albums.py --keep` (archive source with its own mode, albums
 "E2E Urlaub" / "E2E Konflikt" / "E2E Jahre", export target /media/albexport, dry run on).
 
-Header switch "Aufräumen" / "Bewahren & Kuratieren" with a confirmation (cancel keeps the mode;
+Header switch "Aufräumen" / "Bewahren & Sortieren" with a confirmation (cancel keeps the mode;
 the dialog for "Aufräumen" says that pictures are moved into the cleanup folder), the same
 switches as cards on the overview, "weicht ab" on the source with its own mode; review mode:
 filters, "A" opens the album picker (search, new album), toast with undo, keys 1-9 for the
@@ -62,7 +62,7 @@ def run(page):
     page.wait_for_selector('[data-testid="workmode"]')
     hdr = page.locator('[data-testid="workmode"]')
     check("header: work mode switch next to the dry run", hdr.is_visible() and "Aufräumen" in hdr.inner_text()
-          and "Bewahren & Kuratieren" in hdr.inner_text(), hdr.inner_text())
+          and "Bewahren & Sortieren" in hdr.inner_text(), hdr.inner_text())
     check("header: 'Aufräumen' active (existing installation)", page.get_attribute('[data-testid="workmode-cleanup"]', "aria-pressed") == "true")
     page.wait_for_selector('[data-testid="dash-modes"]')
     check("overview: work mode cards and dry run card", page.locator('[data-testid^="dash-mode-"]').count() == 3)
@@ -78,7 +78,7 @@ def run(page):
     page.wait_for_selector(".modal")
     page.locator(".modal .btn.primary").click()
     page.wait_for_function("() => document.querySelector('[data-testid=workmode-preserve]')?.getAttribute('aria-pressed') === 'true'", timeout=10000)
-    check("switched to 'Bewahren & Kuratieren' from the overview card", wm(page) == "preserve")
+    check("switched to 'Bewahren & Sortieren' from the overview card", wm(page) == "preserve")
     page.click('[data-testid="workmode-cleanup"]')
     page.wait_for_selector(".modal")
     txt = page.locator(".modal").inner_text()
