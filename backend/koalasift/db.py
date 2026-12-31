@@ -360,7 +360,13 @@ MIGRATIONS = [
     ("st", "sources", "mode", "TEXT NOT NULL DEFAULT 'cleanup'"),
     ("st", "persons", "main", "INTEGER NOT NULL DEFAULT 0"),   # main person: folder for pictures with several persons
     ("st", "album_items", "pos", "REAL"),     # manual order in the album (NULL = by time added)
-    ("st", "sources", "mode_own", "INTEGER"),  # 1 = own mode (kept when the work mode is switched), 0 = follows, NULL = before 0.12
+    ("st", "sources", "mode_own", "INTEGER"),
+    ("st", "albums", "naming", "TEXT"),          # file names of the album export (naming.py, JSON)
+    ("st", "albums", "naming_used", "TEXT"),     # naming of the copies written last (a change is shown)
+    ("st", "albums", "export_dir", "TEXT"),      # folder chosen with "export into a new folder"
+    ("st", "albums", "keyslot", "INTEGER"),      # shortcut 1-9 in the album sidebar (NULL = none)
+    ("st", "album_export_items", "kind", "TEXT NOT NULL DEFAULT 'main'"),   # main | companion
+    ("st", "libraries", "naming", "TEXT"),       # file names of the curated library (naming.py, JSON)  # 1 = own mode (kept when the work mode is switched), 0 = follows, NULL = before 0.12
 ]
 
 

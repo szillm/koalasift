@@ -66,7 +66,11 @@ def main():
             # ---- event detail: grid, rename, album
             big = max(api, key=lambda e: e["n"])
             page.goto(U.URL + f"/#/events?id={big['id']}")
+            page.wait_for_selector('[data-testid="organize-filter"]')
+            check("event detail: default filter 'nur übernommene'", page.get_attribute('[data-testid="organize-kept"]', "class").find("on") >= 0)
+            page.click('[data-testid="organize-all"]')
             page.wait_for_selector('[data-testid="event-tile"]')
+            check("event detail: album sidebar on the right", page.locator('[data-testid="organize-albums"] [data-testid="album-panel"]').count() == 1)
             check("event detail: title and meta", page.locator('[data-testid="event-title"]').inner_text().strip() == big["title"]
                   and "Bilder" in page.locator('[data-testid="event-meta"]').inner_text())
             check("event detail: grid with the pictures", page.locator('[data-testid="event-tile"]').count() >= min(big["n"], 10))
@@ -81,6 +85,9 @@ def main():
             check("event detail: rename", page.request.get(U.URL + f"/api/events/{big['id']}").json()["user_title"] == "UI Testfeier")
             U.shot(page, "41-event-detail")
             page.locator('[data-testid="event-album"]').click()
+            page.wait_for_selector('[data-testid="event-album-name"]')
+            check("'Als Album anlegen': name prefilled from the event", page.input_value('[data-testid="event-album-name"]') == "UI Testfeier")
+            page.click('[data-testid="event-album-create"]')
             page.wait_for_timeout(800)
             new = [a for a in page.request.get(U.URL + "/api/albums").json()["items"] if a["id"] not in albums0]
             check("event detail: 'Album erstellen' creates an album with all pictures", len(new) == 1 and new[0]["name"] == "UI Testfeier"

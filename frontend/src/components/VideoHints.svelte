@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
-  // All videos of the folder selection: filter by hint (very short, screen recording,
-  // forwarded WhatsApp clip, duplicate / similar copy), play in the big view, decide via
-  // the shared review basket like for images.
+  // Video hints in "Clean up" (shown on the suggestions page with the filter "Videos"; the
+  // separate videos section is gone, old #/videos links lead here): all videos of the folder
+  // selection, filtered by hint (very short, screen recording, forwarded WhatsApp clip,
+  // duplicate / similar copy), played in the big view, decided via the shared review basket
+  // like pictures.
   import { binKey } from '../lib/sources.svelte.js'
   import { storeSet } from '../lib/storage.js'
   import { untrack } from 'svelte'
@@ -13,10 +15,10 @@
   import { app, sameJSON, toast } from '../lib/state.svelte.js'
   import { clock, num } from '../lib/format.js'
   import { go, route } from '../lib/router.svelte.js'
-  import Icon from '../components/Icon.svelte'
-  import ActionBar from '../components/ActionBar.svelte'
-  import JustifiedGrid from '../components/JustifiedGrid.svelte'
-  import Lightbox from '../components/Lightbox.svelte'
+  import Icon from './Icon.svelte'
+  import ActionBar from './ActionBar.svelte'
+  import JustifiedGrid from './JustifiedGrid.svelte'
+  import Lightbox from './Lightbox.svelte'
 
   const FILTERS = ['all', 'short', 'screen', 'whatsapp', 'similar']
   const stored = localStorage.getItem('ks-videos-filter')
@@ -55,9 +57,9 @@
   const hintList = (h) => ['short', 'screen', 'whatsapp', 'similar'].filter((k) => h?.[k])
 </script>
 
-<div class="page" data-testid="videos-page">
-  <div class="page-head">
-    <div class="grow"><h1>{t('nav.videos')}</h1><div class="sub">{t('videos.sub')}</div></div>
+<section class="card vhints" data-testid="videos-page">
+  <div class="vhead">
+    <div class="grow"><h2>{t('videos.section')}</h2><div class="sub small muted">{t('videos.sub')}</div></div>
   </div>
 
   <div class="tabs" data-testid="videos-tabs">
@@ -91,7 +93,7 @@
     </div>
     <JustifiedGrid items={data.items} {selected} onopen={(i) => (open = i)} testid="video-tile" />
   {/if}
-</div>
+</section>
 
 {#if data && open >= 0 && data.items[open]}
   <Lightbox items={data.items} bind:index={open} onclose={() => (open = -1)}
@@ -107,6 +109,8 @@
 {/if}
 
 <style>
+  .vhints { margin-bottom: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .vhead h2 { margin: 0; }
   .hint { margin: 6px 0 12px; }
   .bar { margin-bottom: 8px; gap: 6px; }
   .vinfo { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

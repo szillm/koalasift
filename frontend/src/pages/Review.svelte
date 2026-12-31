@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { untrack } from 'svelte'
   // Review mode: pick filters, then go through the images one by one in the big view.
   // K = keep, Del = remove, arrows = skip. Decisions are only collected in the two basket
   // columns (stored on the server) and carried out later in the "Check" overview.
@@ -14,6 +15,7 @@
   import { personFilter, setPerson } from '../lib/person.svelte.js'
   import Icon from '../components/Icon.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
+  import { albumsTick } from '../lib/albums.svelte.js'
   import { media } from '../lib/media.svelte.js'
   import Lightbox from '../components/Lightbox.svelte'
   import BinStrip from '../components/BinStrip.svelte'
@@ -163,7 +165,11 @@
   const pickList = $derived(albums.filter((a) => !pq.trim() || a.name.toLowerCase().includes(pq.trim().toLowerCase())))
   async function loadAlbums() { try { albums = (await api.get('/api/albums')).items } catch { albums = [] } }
   const viewing = $derived(index >= 0)
-  $effect(() => { if (viewing) loadAlbums() })          // once when the big view opens
+  $effect(() => { albumsTick.v; if (viewing) untrack(() => loadAlbums()) })   // when the big view opens and when albums change
+  // keys 1-9: the shortcuts assigned in the album sidebar; without any, the recently used albums
+  const keyed = $derived(albums.some((a) => a.keyslot))
+  const keyAlbums = $derived(keyed ? [1, 2, 3, 4, 5, 6, 7, 8, 9].map((k) => albums.find((a) => a.keyslot === k)).map((a, i) => a && { ...a, k: i + 1 }).filter(Boolean)
+    : recentAlbums.map((a, i) => ({ ...a, k: i + 1 })))
   $effect(() => {
     const f = data?.items?.[index]
     if (!f) return
@@ -176,7 +182,8 @@
   }
   async function toAlbum(f, a) {
     try {
-      const r = await api.post(`/api/albums/${a.id}/items`, { add: [f.id] })
+      const r = await api.post(`/api/albums/${a.id}/items`, { add: [f.id], check_skipped: true })
+      if (r.skipped_ids?.length) { toast(t('sidebar.only_skipped'), { kind: 'warn' }); return }
       used(a.id)
       if (!inAlbums.includes(a.id)) inAlbums = [...inAlbums, a.id]
       const undo = r.added_ids || []
@@ -187,7 +194,7 @@
           inAlbums = inAlbums.filter((x) => x !== a.id)
           toast(t('albums.undone', { name: a.name }))
         } } : null })
-      loadAlbums()
+      albumsTick.v++
     } catch (e) { toast(e.message, { kind: 'error' }) }
   }
   async function newAlbum(f) {
@@ -215,9 +222,9 @@
     if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return
     const f = data.items[index]
     if (/^[1-9]$/.test(e.key)) {
-      const a = recentAlbums[Number(e.key) - 1]
+      const a = keyAlbums.find((x) => x.k === Number(e.key))
       if (a) { e.preventDefault(); toAlbum(f, a) }
-      else if (!albums.length || recentAlbums.length < Number(e.key)) { e.preventDefault(); openPicker() }
+      else { e.preventDefault(); openPicker() }
     } else if (e.key === 'a' || e.key === 'A') { e.preventDefault(); openPicker() }
   }
   function pickerEnter(e) {
@@ -332,7 +339,7 @@
 {/if}
 
 {#if data && index >= 0 && data.items[index]}
-  <Lightbox items={data.items} bind:index onclose={close} onremove={remove} onkeep={keep} keysoff={picker}>
+  <Lightbox items={data.items} bind:index onclose={close} onremove={remove} onkeep={keep} keysoff={picker} albums>
     {#snippet bottom(f)}
       <BinStrip {bins} current={f} onpick={pick} oncheck={openCheck} resizable>
         <Filmstrip items={data.items} {index} onpick={(i) => (index = i)} onseries={series} />
@@ -344,7 +351,7 @@
         {#if inAlbums.length}<div data-testid="review-in-albums">{inAlbums.map((id) => albums.find((a) => a.id === id)?.name).filter(Boolean).join(', ')}</div>
         {:else}<div class="small muted">{t('review.in_no_album')}</div>{/if}
         <ol class="akeys" data-testid="review-album-keys">
-          {#each recentAlbums as a, i (a.id)}<li><kbd>{i + 1}</kbd> {a.name}</li>{/each}
+          {#each keyAlbums as a (a.id)}<li><kbd>{a.k}</kbd> {a.name}</li>{/each}
         </ol>
         <button class="btn small" onclick={() => openPicker()} data-testid="review-album-open"><kbd>A</kbd> {t('review.key_album_pick')}</button>
       </div>

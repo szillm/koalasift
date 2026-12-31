@@ -19,7 +19,7 @@
       </div>
       {#if tt.link}<a class="small lnk" href={tt.link.href} onclick={() => dismiss(tt.id)} data-testid="toast-link">{tt.link.label}</a>{/if}
       {#if tt.action}
-        <button class="btn small" onclick={() => runToastAction(tt)}><Icon name="undo" size={14} />{tt.action.label}</button>
+        <button class="btn small" onclick={() => runToastAction(tt)} data-testid="toast-action"><Icon name="undo" size={14} />{tt.action.label}</button>
       {/if}
       <button class="icon-btn x" onclick={() => dismiss(tt.id)} aria-label={t('common.close')} title={t('common.close')}><Icon name="close" size={16} /></button>
     </div>

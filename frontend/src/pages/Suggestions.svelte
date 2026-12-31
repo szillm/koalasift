@@ -14,6 +14,7 @@
   import { personFilter, withPerson } from '../lib/person.svelte.js'
   import Icon from '../components/Icon.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
+  import VideoHints from '../components/VideoHints.svelte'
   import { media, withMedia } from '../lib/media.svelte.js'
   import JobBox from '../components/JobBox.svelte'
   import ActionBar from '../components/ActionBar.svelte'
@@ -112,6 +113,7 @@
     <div class="grow"><h1>{t('sugg.title')}</h1><div class="sub">{t('sugg.sub')}</div></div>
     <MediaFilter counts={data?.media_counts} />
   </div>
+  {#if media.value === 'video'}<VideoHints />{/if}
 
   <div class="layout">
     <div class="leftcol">

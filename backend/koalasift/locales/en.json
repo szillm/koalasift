@@ -319,5 +319,11 @@
   "export.not_writable": "Cannot write to {path}: {error}",
   "export.not_set": "No export folder set yet.",
   "export.busy": "An export is already running.",
-  "export.reason": "Albums exported: {n} files from {a} albums"
+  "export.reason": "Albums exported: {n} files from {a} albums",
+  "naming.bad_preset": "Unknown file name preset.",
+  "naming.bad_value": "Invalid value for the file names: {key}.",
+  "naming.bad_token": "Unknown placeholder in the template: “{token}”.",
+  "naming.no_token": "An own template needs at least one placeholder, e.g. {nr} or {original}.",
+  "naming.no_folders": "The file name template must not contain folders (no / or \\).",
+  "export.no_album": "Album not found."
 }

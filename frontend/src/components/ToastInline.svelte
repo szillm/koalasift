@@ -18,7 +18,7 @@
     onmouseenter={() => pauseToast(tt.id)} onmouseleave={() => resumeToast(tt.id)}>
     <span class="txt">{tt.text}{#if app.toasts.length > 1}<span class="more"> +{app.toasts.length - 1}</span>{/if}</span>
     {#if tt.link}<a class="lnk" href={tt.link.href} onclick={() => dismiss(tt.id)}>{tt.link.label}</a>{/if}
-    {#if tt.action}<button class="lnk" onclick={() => runToastAction(tt)}>{tt.action.label}</button>{/if}
+    {#if tt.action}<button class="lnk" onclick={() => runToastAction(tt)} data-testid="toast-inline-action">{tt.action.label}</button>{/if}
     <button class="x" onclick={() => dismiss(tt.id)} aria-label={t('common.close')}><Icon name="close" size={13} /></button>
   </span>
 {/if}

@@ -31,9 +31,6 @@
       { id: 'structure', icon: 'tree' },
       { id: 'library', icon: 'album' },
     ] },
-    { title: 'nav.section_more', items: [
-      { id: 'videos', icon: 'video' },
-    ] },
   ]
   const tools = [
     { id: 'log', icon: 'log' },

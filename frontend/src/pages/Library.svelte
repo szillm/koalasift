@@ -12,6 +12,7 @@
   import { bytes, num, tsToDateTime } from '../lib/format.js'
   import Icon from '../components/Icon.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
+  import NamingEditor from '../components/NamingEditor.svelte'
   import { media, withMedia } from '../lib/media.svelte.js'
   import { untrack } from 'svelte'
   import Term from '../components/Term.svelte'
@@ -22,7 +23,7 @@
   import Lightbox from '../components/Lightbox.svelte'
 
   let st = $state(null)
-  let form = $state({ path: '', name: '', template: '' })
+  let form = $state({ path: '', name: '', template: '', naming: null })
   let custom = $state(false)
   let err = $state('')
   let saving = $state(false)
@@ -38,7 +39,7 @@
 
   async function load() {
     st = await api.get('/api/library')
-    if (st.library) form = { path: st.library.path, name: st.library.name, template: st.library.template }
+    if (st.library) form = { path: st.library.path, name: st.library.name, template: st.library.template, naming: { ...st.library.naming } }
     else if (!form.template) form.template = st.templates[0]
     custom = !!form.template && !st.templates.includes(form.template)
     sel = await api.get('/api/library/selection?limit=1')
@@ -136,6 +137,8 @@
           </select></label>
         {#if custom}<input bind:value={form.template} data-testid="library-template-custom" placeholder={'{year}/{date} {event}'} />{/if}
         <div class="small muted">{t('library.tokens')}</div>
+        <details class="lnaming" data-testid="library-naming"><summary>{t('naming.title')}</summary>
+          <NamingEditor bind:value={form.naming} previewUrl="/api/library/naming/preview" testid="library-naming-editor" /></details>
         {#if err}<div class="small err" data-testid="library-error">{err}</div>{/if}
         <div class="row"><button class="btn primary" disabled={saving || !form.path} title={!form.path ? t('library.why_path') : ''} onclick={save} data-testid="library-save">{t('common.save')}</button></div>
       </div>
@@ -245,6 +248,7 @@
   .block { margin-bottom: 16px; padding: 14px 16px; }
   .note { display: flex; gap: 8px; align-items: center; padding: 12px 16px; margin-bottom: 16px; }
   .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; }
+  .lnaming summary { cursor: pointer; font-size: .9rem; }
   .col { display: flex; flex-direction: column; gap: 8px; }
   .chips, .reasons { gap: 8px; margin: 8px 0; }
   .chip { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; color: var(--text); }

@@ -92,8 +92,13 @@ def render(template: str, vals: dict) -> str:
 
 # ---------------------------------------------------------------- config
 def _row(r) -> dict:
+    from . import naming as NM
+    try:
+        nm = NM.normalize(json.loads(r["naming"])) if "naming" in r.keys() and r["naming"] else NM.normalize({})
+    except (ValueError, NM.NamingError):
+        nm = NM.normalize({})
     return {"id": r["id"], "name": r["name"], "path": r["path"], "template": r["template"],
-            "created_at": r["created_at"], "synced_at": r["synced_at"]}
+            "created_at": r["created_at"], "synced_at": r["synced_at"], "naming": nm}
 
 
 def get(con=None) -> dict | None:
@@ -141,14 +146,48 @@ def save(data: dict) -> dict:
         raise LibraryError(M("library.not_writable", path=path, error=str(e)[:120]))
     if not os.access(path, os.W_OK):
         raise LibraryError(M("library.not_writable", path=path, error="no write permission"))
+    from . import naming as NM
+    try:        # file names of the copies: same templates as the album export (default: original name)
+        nm = NM.normalize(data["naming"] if data.get("naming") is not None else (cur or {}).get("naming"))
+    except NM.NamingError as e:
+        raise LibraryError(str(e)) from None
+    nmj = json.dumps(nm, sort_keys=True)
     with tx(con):
         if cur:
-            con.execute("UPDATE st.libraries SET name=?, path=?, template=? WHERE id=?", (name, path, template, cur["id"]))
+            con.execute("UPDATE st.libraries SET name=?, path=?, template=?, naming=? WHERE id=?",
+                        (name, path, template, nmj, cur["id"]))
         else:
-            con.execute("INSERT INTO st.libraries(name, path, template, created_at) VALUES(?,?,?,?)",
-                        (name, path, template, time.time()))
+            con.execute("INSERT INTO st.libraries(name, path, template, naming, created_at) VALUES(?,?,?,?,?)",
+                        (name, path, template, nmj, time.time()))
     _exclude_from_scan(con, path)
     return get(con)
+
+
+def names_preview(data: dict | None, n: int = 5) -> dict:
+    """Live preview of a naming for the library: the new names of the first n pictures of the
+    selection (without folders; conflicts among them get " (2)")."""
+    from . import naming as NM
+    from .catalog import get_catalog
+    con = get_con()
+    lib = get(con)
+    try:
+        nm = NM.normalize(data if data is not None else (lib or {}).get("naming"))
+    except NM.NamingError as e:
+        raise LibraryError(str(e)) from None
+    cat = get_catalog()
+    inc = [cat.files[it["id"]] for it in selection(con)["items"] if it["decision"] == "include"]
+    nums = NM.numbers(inc, nm)
+    ev_of = _event_of(con)
+    taken: set = set()
+    out = []
+    for f in inc[:n]:
+        ev = ev_of.get(f["sha256"]) or {}
+        want = NM.name(f, nm, nums[f["id"]], {"album": (lib or {}).get("name") or "", "event": tr_render(ev.get("title") or ""),
+                                              "place": ev.get("place") or ""})
+        got = NM.unique(want, taken)
+        taken.add(got.lower())
+        out.append({"original": f["name"], "name": got, "conflict": got != want})
+    return {"naming": nm, "items": out, "total": len(inc)}
 
 
 def forget() -> None:
@@ -342,6 +381,10 @@ def plan(con=None, samples: int = 40) -> dict:
     taken = {r[0].lower() for r in con.execute("SELECT rel FROM st.library_items WHERE library_id=?", (lib["id"],))}
     root = lib["path"]
     new, updates, deleted, modified, unchanged = [], [], [], [], 0
+    from . import naming as NM
+    nm = lib["naming"]
+    inc = [cat.files[it["id"]] for it in sel["items"] if it["decision"] == "include"]
+    nums = NM.numbers(inc, nm) if not NM.is_original(nm) else {}
     for it in sel["items"]:
         if it["decision"] != "include":
             continue
@@ -370,20 +413,16 @@ def plan(con=None, samples: int = 40) -> dict:
                 "person": person_folder(p_by_sha.get(f["sha256"], []), persons)}
         vals = {k: tr_render(v) for k, v in vals.items()}
         folder = render(lib["template"], vals)
-        name = clean_name(f["name"])
+        if nums:
+            name = NM.name(f, nm, nums[f["id"]], {"album": lib["name"], "event": vals["event"], "place": vals["place"],
+                                                    "person": vals["person"]})
+        else:
+            name = clean_name(f["name"])
         rel = posixpath.join(folder, name) if folder else name
-        stem, ext = os.path.splitext(rel)
-        k = 2
-        while rel.lower() in taken or os.path.lexists(os.path.join(root, rel)):
-            rel = f"{stem} ({k}){ext}"
-            k += 1
+        rel = NM.unique(rel, taken, lambda x: os.path.lexists(os.path.join(root, x)))
         taken.add(rel.lower())
-        comps = []
-        for c in _companions(f):
-            cext = os.path.splitext(c)[1]
-            # IMG_1.xmp -> <new stem>.xmp, IMG_1.jpg.xmp -> <new name>.xmp, IMG_1.MOV -> <new stem>.MOV
-            full = c.lower().endswith(f["name"].lower() + cext.lower())
-            comps.append({"src": c, "rel": (rel if full else os.path.splitext(rel)[0]) + cext})
+        # IMG_1.xmp -> <new stem>.xmp, IMG_1.jpg.xmp -> <new name>.xmp, IMG_1.MOV -> <new stem>.MOV
+        comps = [{"src": c, "rel": NM.companion_rel(f["name"], c, rel)} for c in _companions(f)]
         new.append({"file_id": f["id"], "src": f["path"], "sha": f["sha256"], "rel": rel, "size": f.get("size") or 0,
                     "media": f.get("media") or "image", "companions": comps})
     try:

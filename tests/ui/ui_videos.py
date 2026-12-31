@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (c) 2026 szillm
-"""Browser test for the videos page and playback, run after tests/e2e_videos.py (synthetic
+"""Browser test for the video hints in "Clean up" (old #/videos links redirect there) and playback, run after tests/e2e_videos.py (synthetic
 library with the generated clips, "Fotos" and "Sicherung" scanned). Read-only apart from
 the review basket, which is emptied again."""
 import json
@@ -21,7 +21,7 @@ def login(page):
     page.fill("input[type=password]", U.PASS)
     page.click("button.btn.primary")
     page.wait_for_selector('[data-testid="nav"]')
-    page.evaluate("localStorage.removeItem('ks-src'); localStorage.removeItem('ks-videos-filter')")
+    page.evaluate("localStorage.removeItem('ks-src'); localStorage.removeItem('ks-videos-filter'); localStorage.removeItem('ks-media')")
 
 
 def clear_bins(page):
@@ -58,12 +58,17 @@ def main():
         clear_bins(page)
         api = page.request.get(U.URL + "/api/videos").json()
 
-        # ---- navigation: a real page now, no "coming soon"
-        nav = page.locator('[data-testid="nav-videos"]')
-        check("nav: 'Videos' is a normal entry (no 'Demnächst')", nav.count() == 1 and "Demnächst" not in nav.inner_text()
-              and float(nav.evaluate("e => getComputedStyle(e).opacity")) > 0.9, nav.inner_text())
-        nav.click()
+        # ---- navigation: no separate videos section; the video hints are part of "Clean up"
+        check("nav: no separate 'Videos' entry any more", page.locator('[data-testid="nav-videos"]').count() == 0)
+        page.goto(U.URL + "/#/videos?filter=similar")
+        page.wait_for_selector('[data-testid="media-filter"]')
+        page.wait_for_timeout(500)
+        check("old link #/videos?filter=similar leads to the duplicates with the filter 'Videos'",
+              "#/dupes" in page.url and page.get_attribute('[data-testid="media-filter"]', "data-value") == "video", page.url)
+        page.goto(U.URL + "/#/videos")
         page.wait_for_selector('[data-testid="videos-page"]')
+        check("old link #/videos leads to the video hints in 'Clean up' (suggestions, filter 'Videos')",
+              "#/suggestions" in page.url and page.get_attribute('[data-testid="media-filter"]', "data-value") == "video", page.url)
         page.wait_for_selector('[data-testid="video-tile"]')
         page.wait_for_timeout(800)
         check("videos page: no 'soon' info page", page.locator('[data-testid="soon-page"]').count() == 0)
@@ -165,7 +170,7 @@ def main():
                 page = fb.new_context(viewport={"width": 1280, "height": 800}, locale="de-DE").new_page()
                 login(page)
                 page.goto(U.URL + "/#/videos")
-                page.wait_for_selector('[data-testid="video-tile"]')
+                page.wait_for_selector('[data-testid="video-tile"]', timeout=15000)
                 open_first(page)
                 r2 = plays(page)
                 check("playback (Firefox): time advances", r2 is not None and r2["t"] > 0.3 and not r2["err"], str(r2))

@@ -151,7 +151,7 @@
   }
 
   function click(i, e) {
-    if (clickSelects || (selected && (selected.size > 0 || e.shiftKey))) toggle(i, e)
+    if (clickSelects || (selected && (selected.size > 0 || e.shiftKey || e.ctrlKey || e.metaKey))) toggle(i, e)
     else onopen?.(i)
   }
   function dbl(i) { if (clickSelects) onopen?.(i) }

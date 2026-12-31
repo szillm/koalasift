@@ -6,6 +6,51 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.13.0] – 2026-12-31
+
+One continuous flow: **Clean up → Review → Organize → Albums → Export**.
+
+### Added
+- **Album sidebar in review mode and in Organize:** the right sidebar of the big view has two
+  tabs, **Info** and **Albums**; it can be shown or hidden and its width dragged, both remembered
+  per browser. The album tab lists all albums with cover, number of pictures and shortcut, with
+  search, **+ New album** and renaming in place. Shortcuts **1–9** can be assigned freely
+  ("1 Favourites", each digit once); without assigned shortcuts the keys use the most recently
+  used albums as before. Pictures are added by clicking an album, by the shortcut or by drag and
+  drop (several at once with Ctrl/Shift); a short note offers undo.
+- **Suggested albums** in a section of their own (from events, places and named persons): an
+  album is only created when you confirm a suggestion or drop pictures onto it.
+- **Organize:** events on the left, album sidebar on the right. Single pictures, a selection or a
+  whole event can be dragged onto an album; **Create as album** on every event with the event
+  name prefilled and editable before creating. The event view shows only kept pictures by
+  default and can be switched to all.
+- **Album review:** every album can be viewed picture by picture with the same big view, film
+  strip and album sidebar; manual order by drag and drop as before.
+- **File names on export:** ready-made patterns *original name* (default), `001_IMG_4711.jpg`,
+  `2023-05-12_14-32-10_IMG_4711.jpg`, `2023-05-12_14-32-10.jpg`, `Lisbon-holiday_001.jpg` and
+  `001_2023-05-12.jpg`, or a template of your own with the placeholders `{Nr} {Original} {Datum}
+  {Uhrzeit} {Jahr} {Monat} {Tag} {Album} {Ereignis} {Ort} {Person} {Kamera}` (English names such
+  as `{nr}`, `{date}` work as well). Numbering by album order or capture date, start value and
+  digits, date format (YYYY-MM-DD, DD-MM-YYYY, YYYYMMDD), separator, lower-case extension.
+  Pictures without capture date use the modification date marked `mod-`, or keep their original
+  name. Names are cleaned for NTFS, exFAT and FAT32 and limited in length; live photo videos and
+  side files (`.MOV`, `.xmp`, `.aae`) get the same new name as their picture. Live preview of the
+  first five real names with conflicts (" (2)") marked. The naming is stored per album and used
+  again on the next export; when it changes, a note says that copies already exported keep their
+  names (nothing is deleted) and offers **Export into a new folder**. Only the copies are named
+  this way, never the originals.
+- **Export preview:** folder tree, new file names, number of pictures, videos and side files,
+  size and free space.
+- The **curated library** uses the same naming system.
+
+### Changed
+- **No separate video section any more:** video duplicates, comparing and playing are part of
+  **Clean up** with the media type filter on **Videos** (the video notes appear in the
+  suggestions). Old links such as `#/videos` lead to the new place. Videos are treated like
+  photos everywhere, also in events and albums.
+- **Sorted-out pictures** (basket column "sort out") are not added to albums; the note says how
+  many were left out.
+
 ## [0.12.0] – 2026-12-31
 
 ### Added
