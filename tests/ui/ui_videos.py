@@ -7,6 +7,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -41,7 +42,7 @@ def plays(page):
     if not page.evaluate(f"document.createElement('video').canPlayType('{H264}')"):
         return None
     page.locator('[data-testid="video-player"]').evaluate("v => { v.muted = true; return v.play() }")
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     return page.locator('[data-testid="video-player"]').evaluate("v => ({t: v.currentTime, rs: v.readyState, err: v.error && v.error.code})")
 
 
@@ -125,32 +126,32 @@ def main():
         kb = page.request.get(U.URL + "/api/bins").json()
         check("selection: 'Wird entfernt' takes the video", len(kb["remove"]) == 1 and kb["remove"][0]["media"] == "video")
         page.goto(U.URL + "/#/basket")
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         check("basket: video shown with play icon", page.locator('[data-testid="video-badge"], .th .play').count() >= 1)
         clear_bins(page)
 
         # ---- folder view, duplicates, review mode
         page.goto(U.URL + "/#/folder?path=" + "testuser/files/Fotos/Videos")
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         check("folder view: videos with duration badge", page.locator('[data-testid="video-badge"]').count() == 6,
               str(page.locator('[data-testid="video-badge"]').count()))
         page.goto(U.URL + "/#/dupes")
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         fld = page.locator('input[list="ks-folders"]').first
         fld.fill("testuser/files/Fotos/Videos")
         fld.press("Enter")
         fld.blur()
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         check("duplicates: video badge and length", page.locator('[data-testid="dupe-video"]').count() >= 2
               and page.locator('[data-testid="dupe-duration"]').count() >= 2)
         page.goto(U.URL + "/#/review")
         page.wait_for_selector('[data-testid="review-filters"]')
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         page.locator('[data-testid="review-folder"]').fill("testuser/files/Fotos/Videos")
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         page.locator('[data-testid="review-start"]').click()
         page.wait_for_selector('[data-testid="lightbox"]')
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         check("review mode: the video plays in the big view", page.locator('[data-testid="video-player"]').count() == 1)
         check("review mode: film strip shows posters with a play icon", page.locator('[data-testid="film-video"]').count() >= 3
               and page.locator('[data-testid="film-track"] img').count() >= 3)

@@ -10,6 +10,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -139,7 +140,7 @@ def run(page):
     n0 = total(page, a1)
     card = page.locator('[data-testid="event-card"]', has=page.locator('[data-testid="event-card-title"]', has_text=evs[0]["title"])).first
     card.drag_to(row(side, "UI W Eins"))
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("whole event dragged onto an album", total(page, a1) > n0, f"{n0} -> {total(page, a1)}")
     check("toast after the drop", page.locator('[data-testid="toast"]:has-text("UI W Eins")').count() >= 1)
 
@@ -152,21 +153,21 @@ def run(page):
     side.locator('[data-testid="ap-album"]').first.wait_for()
     n2 = total(page, a2)
     page.locator('[data-testid="event-tile"]').nth(1).drag_to(row(side, "UI W Zwei neu"))
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("single picture dragged onto an album", total(page, a2) == n2 + 1, f"{n2} -> {total(page, a2)}")
 
     page.locator('[data-testid="event-tile"]').nth(2).click(modifiers=["Control"])
     page.locator('[data-testid="event-tile"]').nth(3).click(modifiers=["Control"])
     n2 = total(page, a2)
     page.locator('[data-testid="event-tile"]').nth(2).drag_to(row(side, "UI W Zwei neu"))
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("selection (Ctrl) dragged onto an album", total(page, a2) == n2 + 2, f"{n2} -> {total(page, a2)}")
 
     props = side.locator('[data-testid="ap-proposal"]')
     if props.count():
         names = {a["name"] for a in api(page, "GET", "/api/albums")["items"]}
         page.locator('[data-testid="event-tile"]').nth(4).drag_to(props.first)
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         names2 = {a["name"] for a in api(page, "GET", "/api/albums")["items"]}
         check("picture dropped onto a suggested album creates it", len(names2 - names) == 1, str(names2 - names))
     else:
@@ -174,12 +175,12 @@ def run(page):
 
     # ---- old video addresses
     page.goto(U.URL + "/#/videos?filter=similar")
-    page.wait_for_timeout(800)
+    settle(page, 800)
     check("#/videos?filter=similar leads to the duplicates with filter Videos",
           page.evaluate("() => location.hash").startswith("#/dupes") and page.evaluate("() => localStorage.getItem('ks-media')") == "video",
           page.evaluate("() => location.hash"))
     page.goto(U.URL + "/#/videos")
-    page.wait_for_timeout(800)
+    settle(page, 800)
     check("#/videos leads to the suggestions with the video notes", page.evaluate("() => location.hash").startswith("#/suggestions")
           and page.locator('[data-testid="videos-page"]').count() == 1)
 

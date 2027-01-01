@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { go } from '../lib/router.svelte.js'
   // Fullscreen viewer: the image fills the stage (contain), the info panel is a narrow
   // collapsible column on the right (below the image on small screens). Toggle with the
   // button or "i"; the state is remembered. Arrows / swipe navigate, Escape closes,
@@ -59,7 +60,8 @@
     const at = index
     const imgs = []
     const tm = setTimeout(() => {
-      for (const d of [1, 2, 3, 4, -1]) {
+      // phone layout: fewer pictures ahead (mobile data)
+      for (const d of (document.documentElement.classList.contains('ks-phone') ? [1, -1] : [1, 2, 3, 4, -1])) {
         const n = items[at + d]
         if (n) { const im = new Image(); im.src = previewUrl(n); imgs.push(im) }
       }
@@ -99,9 +101,12 @@
     else if (e.key === '-') zs.zoomAt(0.8)
     else if ((e.key === 'Delete' || e.key === 'Backspace') && onremove) onremove(item)
     else if ((e.key === 'k' || e.key === 'K') && onkeep) onkeep(item)
+    else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey) findSimilar()
     else return
     e.preventDefault()
   }
+  // "more like this": the most similar pictures (CLIP), on their own page
+  function findSimilar() { if (!item) return; onclose && onclose(); go('similar', { ids: String(item.id) }) }
 </script>
 
 <svelte:window onkeydown={key} />
@@ -117,6 +122,7 @@
     {#if actions}{@render actions(item)}{/if}
     {#if onkeep}<button class="btn success small" onclick={() => onkeep(item)} title="K" data-testid="lightbox-keep"><Icon name="check" size={16} />{isPreserved(item.path) ? t('preserve.include') : t('common.keep')}</button>{/if}
     {#if onremove}<button class="btn danger small" onclick={() => onremove(item)} title={isPreserved(item.path) ? t('preserve.skip_hint') + ' (' + t('keys.del') + ')' : t('keys.del')} data-testid="lightbox-remove"><Icon name="cleanup" size={16} />{isPreserved(item.path) ? t('preserve.skip') : t('common.remove')}</button>{/if}
+    <button class="icon-btn" title={t('similar.find') + ' (M)'} aria-label={t('similar.find')} data-testid="lightbox-similar" onclick={findSimilar}><Icon name="search" /></button>
     <button class="icon-btn" title={t('thumbs.rebuild_one')} data-testid="rebuild-thumb" disabled={rebuilding} onclick={rebuild}><Icon name="refresh" /></button>
     {#if albums}<span class="icon-btn grab" draggable="true" role="button" tabindex="-1" title={t('sidebar.drag_hint')} aria-label={t('sidebar.drag_hint')}
       ondragstart={(e) => dragIds(e, [item.id])} data-testid="lightbox-drag"><Icon name="album" /></span>{/if}

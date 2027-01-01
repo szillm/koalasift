@@ -38,7 +38,8 @@
 
 <style>
   .fb { display: flex; flex-direction: column; gap: 8px; }
-  .where { display: flex; align-items: center; gap: 8px; }
+  .where { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .where .path { min-width: 0; overflow-wrap: anywhere; }
   .cur { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; padding: 4px; }
   .dir { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 7px 10px; background: none; border: none;

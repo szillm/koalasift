@@ -150,7 +150,18 @@
     lastClicked = i
   }
 
+  // touch: a long press selects (then every tap toggles, as with a selection on the desktop)
+  let pressTimer = null
+  let pressed = false
+  function pressStart(i, e) {
+    if (!selected || e.pointerType !== 'touch') return
+    pressed = false
+    clearTimeout(pressTimer)
+    pressTimer = setTimeout(() => { pressed = true; toggle(i, e); navigator.vibrate?.(15) }, 500)
+  }
+  function pressEnd() { clearTimeout(pressTimer) }
   function click(i, e) {
+    if (pressed) { pressed = false; return }        // the long press already selected
     if (clickSelects || (selected && (selected.size > 0 || e.shiftKey || e.ctrlKey || e.metaKey))) toggle(i, e)
     else onopen?.(i)
   }
@@ -180,7 +191,9 @@
   {#each visible as tl (items[tl.i].id)}
     {@const it = items[tl.i]}
     <div class="tile" class:sel={selected?.has(it.id)} class:selmode={clickSelects} style={`left:${tl.x}px;top:${tl.y}px;width:${tl.w}px;height:${tl.h}px`}
-      onclick={(e) => click(tl.i, e)} ondblclick={() => dbl(tl.i)} role="button" tabindex={clickSelects ? 0 : -1}
+      onclick={(e) => click(tl.i, e)} ondblclick={() => dbl(tl.i)} role="button"
+      onpointerdown={(e) => pressStart(tl.i, e)} onpointerup={pressEnd} onpointercancel={pressEnd} onpointermove={(e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) pressEnd() }}
+      oncontextmenu={(e) => { if (pressed) e.preventDefault() }} tabindex={clickSelects ? 0 : -1}
       onkeydown={(e) => { if (clickSelects && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); e.key === 'Enter' ? onopen?.(tl.i) : toggle(tl.i, e) } }}
       draggable={ondragstart ? 'true' : undefined} ondragstart={ondragstart ? (e) => ondragstart(e, it) : undefined}
       title={tileTitle ? tileTitle(it) : undefined} data-testid={testid}>

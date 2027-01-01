@@ -56,6 +56,8 @@ SCENES: dict[str, list[str]] = {
     "christmas": ["a christmas tree with presents", "a christmas celebration"],
     "other": ["a photo", "a snapshot", "a photo of a room", "a photo of people", "a screenshot"],
 }
+CONTENT_SIM = 0.72          # content split: similarity to the running mean of the part
+CONTENT_GAP_MIN = 45        # ... and at least this many minutes since the previous picture
 SCENE_MIN = 0.35            # share of the probability mass a scene needs to name the event
 
 _WA = re.compile(r"(?:IMG|VID|PTT|AUD|STK)-((?:19|20)\d{6})-WA\d+", re.I)
@@ -265,6 +267,8 @@ def build(con, job=None) -> dict:
 
     persons_of = _person_map(con)
     embs = _emb_map(con, reps)
+    if prefs.get("events_content_split", True) and embs:
+        groups = [p for g in groups for p in split_by_content(g, embs, min_n)]
     try:
         text = _scene_text(con)
     except Exception:            # model files present but unusable: events work without scenes
@@ -501,3 +505,58 @@ def decide(con, event_id: int, sha: str, decision: str) -> None:
             con.execute("DELETE FROM event_suggest WHERE sha=? AND event_id=?", (sha, event_id))
             con.execute("DELETE FROM event_files WHERE sha=? AND event_id=? AND how='confirmed'", (sha, event_id))
         con.execute("UPDATE events SET n=(SELECT COUNT(*) FROM event_files WHERE event_id=events.id)")
+
+
+# ---------------------------------------------------------------- album name suggestion
+def name_suggestion(e: dict, tag_rows: list[tuple[str, str, str]]) -> str:
+    """"Lissabon – Strand, Mai 2023": place, the most frequent tags of the event, month and year.
+    tag_rows: (key, German, English) of the event's pictures, most frequent first."""
+    from .i18n import current, tr
+    lang = current()
+    words = []
+    for _k, de, en in tag_rows:
+        w = re.sub(r"\s*\(.*\)$", "", de if lang == "de" else en).strip()
+        if w and w not in words:
+            words.append(w[:1].upper() + w[1:])
+        if len(words) == 2:
+            break
+    if not words and e.get("scene"):
+        lab = scene_label(e.get("scene"))
+        if lab:
+            words.append(lab)
+    when = ""
+    t = _ts(e.get("start_at"))
+    if t:
+        when = f"{tr(f'events.month.{t.month}')} {t.year}"
+    head = e.get("place") or ""
+    tail = ", ".join(x for x in (", ".join(words), when) if x)
+    if head and tail:
+        return f"{head} – {tail}"
+    return head or tail
+
+
+def split_by_content(g: list[dict], embs: dict, min_n: int, sim: float = CONTENT_SIM, gap_min: float = CONTENT_GAP_MIN) -> list[list[dict]]:
+    """Split one time/place group where the picture content changes for good (CLIP vectors):
+    the next pictures all differ from the running mean of the current part, and some time passed.
+    Parts smaller than min_n stay with their neighbour."""
+    if len(g) < 2 * min_n:
+        return [g]
+    parts: list[list[dict]] = [[g[0]]]
+    mean = embs.get(g[0]["sha"])
+    for i in range(1, len(g)):
+        it = g[i]
+        v = embs.get(it["sha"])
+        cur = parts[-1]
+        if v is not None and mean is not None and len(cur) >= min_n:
+            gap = (it["t"] - cur[-1]["t"]).total_seconds() / 60
+            ahead = [embs.get(x["sha"]) for x in g[i:i + 3]]
+            ahead = [a for a in ahead if a is not None]
+            m = mean / (np.linalg.norm(mean) + 1e-9)
+            if gap >= gap_min and len(ahead) >= 2 and all(float(a @ m) < sim for a in ahead) and len(g) - i >= min_n:
+                parts.append([it])
+                mean = v.copy()
+                continue
+        cur.append(it)
+        if v is not None:
+            mean = v.copy() if mean is None else mean + v
+    return parts

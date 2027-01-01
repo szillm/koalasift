@@ -13,6 +13,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -95,7 +96,7 @@ def run(page):
 
     # ---- "?" shortcuts
     page.goto(U.URL + "/#/review")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     page.keyboard.press("?")
     page.wait_for_selector('[data-testid="shortcuts"]')
     sc = page.locator('[data-testid="shortcuts-page"]').inner_text()
@@ -104,7 +105,7 @@ def run(page):
     page.wait_for_timeout(200)
     check("?: Esc closes", page.locator('[data-testid="shortcuts"]').count() == 0)
     page.goto(U.URL + "/#/dupes")
-    page.wait_for_timeout(800)
+    settle(page, 800)
     page.keyboard.press("?")
     page.wait_for_selector('[data-testid="shortcuts"]')
     check("?: other page, other shortcuts", "Gruppe" in page.locator('[data-testid="shortcuts-page"]').inner_text())
@@ -126,7 +127,7 @@ def run(page):
     check("search: filters (year, source, taken over) and album bar", all(page.locator(f'[data-testid="search-{k}"]').count() >= 1
                                                                           for k in ("year", "kept", "albums")))
     page.click('[data-testid="search-kept"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     check("search: filter 'nur übernommene' narrows", page.locator('[data-testid="search-score"]').count() <= n)
     check("search: link to the file name search", page.locator('[data-testid="search-by-name"]').count() == 1)
 
@@ -148,7 +149,7 @@ def run(page):
     page.locator(".modal button.btn.primary").first.click()
     page.wait_for_selector('[data-testid="map"]', timeout=15000)
     page.wait_for_selector(".leaflet-container", timeout=15000)
-    page.wait_for_timeout(2500)
+    settle(page, 2500)
     marks = page.locator(".marker-cluster, path.leaflet-interactive").count()
     check("map: markers / clusters for the GPS pictures", marks > 0, str(marks))
     check("map: indicator for internet data present", page.locator('[data-testid="map-net"]').count() == 1)

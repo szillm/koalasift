@@ -136,7 +136,8 @@ KEEP = ("decisions", "albums", "persons")
 INDEX_TABLES = ("files", "sim_pairs", "cand_sim", "repl_search", "events", "event_files", "event_suggest")
 # folder_stats and scope stay: they hold the folder list the selection is based on (without them
 # the next scan would find no selected folder)
-DECISION_TABLES = ("st.file_flags", "st.review_bin", "st.dry_plans", "st.flag_backup", "st.date_fixes")
+DECISION_TABLES = ("st.file_flags", "st.review_bin", "st.dry_plans", "st.flag_backup", "st.date_fixes",
+                   "st.learn_examples", "st.learn_models", "st.tag_removed")
 ALBUM_TABLES = ("st.albums", "st.album_items", "st.album_export_items")
 PERSON_TABLES = ("st.persons", "st.face_person")
 

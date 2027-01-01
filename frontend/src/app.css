@@ -161,3 +161,46 @@ table.table tbody tr { background: var(--surface-2); }
   flex-direction: column; gap: 10px; }
 .settings-section > h2 { margin: 0; }
 @media (max-width: 700px) { .settings-section { padding: 14px; margin-bottom: 14px; } }
+
+/* ---- mobile mode (0.16): html.ks-phone (phone layout), html.ks-tablet (touch tablet) ---- */
+/* touch: tap targets at least 44 px */
+@media (pointer: coarse) {
+  .btn, .icon-btn, .chip, .seg, .tabs button, select { min-height: 44px; }
+  .icon-btn { min-width: 44px; }
+  input[type=checkbox], input[type=radio] { width: 22px; height: 22px; }
+}
+html.ks-phone .btn, html.ks-phone .icon-btn { min-height: 44px; }
+html.ks-phone .icon-btn { min-width: 44px; }
+html.ks-phone .page { padding-left: 10px; padding-right: 10px; }
+html.ks-phone .page-head { flex-wrap: wrap; gap: 8px; }
+html.ks-phone h1 { font-size: 1.3rem; }
+html.ks-phone .content { overflow-x: hidden; }
+html.ks-phone img, html.ks-phone video { max-width: 100%; }
+/* rows become cards: one card per row, the column title as label in front of each value */
+html.ks-phone .content table, html.ks-phone .content table tbody, html.ks-phone .content table tr,
+html.ks-phone .content table td { display: block; width: auto; }
+html.ks-phone .content table thead { display: none; }
+html.ks-phone .content table tr { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; background: var(--surface); }
+html.ks-phone .content table td { border: 0; padding: 3px 0; text-align: left !important; word-break: break-word; }
+html.ks-phone .content table td[data-label]::before { content: attr(data-label) ": "; color: var(--text-2); font-size: .82rem; }
+/* long paths and ids wrap instead of widening the page */
+html.ks-phone .path, html.ks-phone code { word-break: break-all; }
+html.ks-phone .tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+html.ks-phone .tabs button { flex-shrink: 0; }
+/* bottom sheet (components/Sheet.svelte) */
+.sheet-fab { display: none; }
+html.ks-phone .sheet-fab { display: inline-flex; position: fixed; right: 14px; bottom: calc(72px + env(safe-area-inset-bottom)); z-index: 44;
+  box-shadow: var(--shadow); border-radius: 999px; }
+html.ks-phone .sheet-host { display: none; }
+html.ks-phone .sheet-host.open { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; max-height: 70vh; overflow-y: auto;
+  background: var(--bg-2, #1c1f21); border-top: 1px solid var(--border); border-radius: 16px 16px 0 0; padding: 14px 14px calc(14px + env(safe-area-inset-bottom));
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .5); }
+html.ks-phone .sheet-back { display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, .45); z-index: 69; }
+/* phone: rows wrap, fields and cards never grow wider than the screen */
+html.ks-phone .content .row, html.ks-phone .content .where, html.ks-phone .content .actions { flex-wrap: wrap; }
+html.ks-phone .content input:not([type=checkbox]):not([type=radio]):not([type=range]), html.ks-phone .content select,
+html.ks-phone .content textarea { max-width: 100%; min-width: 0; }
+html.ks-phone .content .card, html.ks-phone .content section { max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+html.ks-phone .content .page-head > * { min-width: 0; max-width: 100%; }
+html.ks-phone .sticky-head { margin: -8px -10px 12px; padding: 8px 10px 6px; }
+html.ks-phone .page-head > .grow { flex-basis: 100%; }

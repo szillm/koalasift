@@ -9,6 +9,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -132,7 +133,7 @@ def run(page, reqs, decided, aid):
     check("buttons work like swiping", third in {i["id"] for i in (api(page, "GET", "/api/bins").get("keep") or [])})
     # filters
     page.click('[data-testid="swipe-filter-video"]')
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("filter videos: video playable", page.locator('[data-testid="swipe-video"]').count() == 1
           and page.locator('[data-testid="swipe-video"]').get_attribute("controls") is not None)
     page.click('[data-testid="swipe-filter-noalbum"]')
@@ -148,7 +149,7 @@ def run(page, reqs, decided, aid):
     check("normal view chosen", "#/review" in page.url and page.locator('[data-testid="swipe-page"]').count() == 0, page.url)
     page.goto(U.URL + "/#/overview")
     page.reload()
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     check("normal view remembered on the phone", page.locator('[data-testid="swipe-page"]').count() == 0)
     page.goto(U.URL + "/#/review")
     page.wait_for_selector('[data-testid="review-swipe"]')

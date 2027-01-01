@@ -76,7 +76,7 @@
         {#if d.sources.some((s) => !s.ok)}<p class="small warn" data-testid="diag-rights-hint">{t('diag.rights_hint', { uid: d.puid ?? '?', gid: d.pgid ?? '?' })}</p>{/if}
         <h3>{t('diag.targets')}</h3>
         <table class="tbl"><tbody>{#each d.targets as x}
-          <tr class:bad={!x.write} data-testid="diag-target-row"><td>{t('diag.target_' + x.kind)}</td><td>{yes(x.write)}</td><td>{x.uid ?? '–'}:{x.gid ?? '–'}</td><td>{x.free != null ? bytes(x.free) : '–'}</td></tr>
+          <tr class:bad={!x.write} data-testid="diag-target-row"><td>{t('diag.target_' + x.kind)}</td><td data-label={t('diag.write')}>{yes(x.write)}</td><td data-label={t('diag.owner')}>{x.uid ?? '–'}:{x.gid ?? '–'}</td><td data-label={t('diag.free')}>{x.free != null ? bytes(x.free) : '–'}</td></tr>
         {/each}</tbody></table>
       </section>
 
@@ -149,7 +149,7 @@
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; align-items: start; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 14px; align-items: start; }
   .block { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
   .tbl { width: 100%; border-collapse: collapse; font-size: .88rem; }
   .tbl td, .tbl th { padding: 4px 6px; border-bottom: 1px solid var(--border); text-align: left; }

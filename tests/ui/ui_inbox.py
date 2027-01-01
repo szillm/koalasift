@@ -11,6 +11,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -82,7 +83,7 @@ def run(page, aid, binned):
     row = page.locator('[data-testid="inbox-albums"] [data-testid="ap-album"]', has_text="UI Eingang")
     row.wait_for()
     page.locator('[data-testid="inbox-tile"]').first.drag_to(row)
-    page.wait_for_timeout(900)
+    settle(page, 900)
     check("inbox: picture dragged onto an album", (api(page, "GET", f"/api/albums/{aid}") or {}).get("total") == 1)
     page.click('[data-testid="inbox-seen"]')
     page.wait_for_selector(".modal")

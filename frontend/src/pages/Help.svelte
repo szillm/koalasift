@@ -75,6 +75,11 @@
     <p class="small muted">{t('help.models_local')}</p>
   </section>
 
+  <section class="card block" id="help-learn" data-testid="help-learn">
+    <h2>{t('help.learn_title')}</h2>
+    <ul>{#each [1, 2, 3, 4, 5] as i}<li>{t('help.learn_' + i)}</li>{/each}</ul>
+  </section>
+
   <section class="card block" id="help-privacy" data-testid="help-privacy">
     <h2>{t('help.privacy_title')}</h2>
     <p>{t('help.privacy')}</p>

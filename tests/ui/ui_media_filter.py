@@ -14,6 +14,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -84,7 +85,7 @@ def open_page(page, name, state):
     page.wait_for_selector('[data-testid="media-filter"]', timeout=15000)
     if name == "dupes-similar":
         page.locator("button", has_text="Ähnlich").first.click()
-    page.wait_for_timeout(900)
+    settle(page, 900)
 
 
 def run(page, state):
@@ -125,7 +126,7 @@ def run(page, state):
     # ---- choice filters, stays across pages and after a reload, "Alle" resets
     open_page(page, "dupes", state)
     page.click('[data-testid="media-video"]')
-    page.wait_for_timeout(900)
+    settle(page, 900)
     check("dupes: 'Videos' chosen", value(page) == "video"
           and page.locator('[data-testid="media-video"]').get_attribute("aria-pressed") == "true")
     kinds = page.locator('[data-testid="dupe-kind"]')
@@ -168,7 +169,7 @@ def run(page, state):
     # ---- actions follow the filter: basket finish only for videos, with a note
     open_page(page, "basket", state)
     page.click('[data-testid="media-video"]')
-    page.wait_for_timeout(900)
+    settle(page, 900)
     fin = page.locator('[data-testid="check-finish"]')
     check("basket check: finish button with the video filter", fin.count() == 1)
     if fin.count():

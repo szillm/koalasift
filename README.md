@@ -29,6 +29,8 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Swipe view on the phone](#swipe-view-on-the-phone)
 - [WebDAV sources and export](#webdav-sources-and-export)
 - [Content search](#content-search)
+- [Learning detection, tags and similar pictures](#learning-detection-tags-and-similar-pictures)
+- [Phone and tablet](#phone-and-tablet)
 - [Sensitive pictures](#sensitive-pictures)
 - [Map](#map)
 - [Home Assistant (MQTT)](#home-assistant-mqtt)
@@ -238,6 +240,24 @@ Use `https://` – with `http://` the login is sent unencrypted (only in your ow
 ## Content search
 
 The search field at the top searches the **content** of pictures and videos: *beach*, *dog in the snow*, *birthday cake*, also in German (*Strand*, *Hund im Schnee*, *Geburtstagskuchen* – a built-in word list translates for the model). Results are sorted by similarity and can be filtered (photos/videos, year, source, only taken over) and dragged into albums. It uses the optional CLIP model (see [Optional AI features](#optional-ai-features)); the picture values are computed by the worker after each scan, the search itself runs on your server. **File names** are searched from the same page with the link **Search by file name instead**.
+
+## Learning detection, tags and similar pictures
+
+**How the detection learns:** every answer to a suggestion is stored as an example – "is a meme" (Sort out) as well as "is not" (Keep, **Not a …** or key `N`). Keeping a picture in the suggestion list counts as a weak no. Examples belong to the checksum of the picture, so they survive renaming, moving and an index reset. For every category (memes, screenshots, documents, failed shots, sensitive pictures) the worker trains a small add-on model (logistic regression) on the CLIP picture vector and the existing features (camera EXIF, format, aspect ratio, sharpness, brightness, faces, the base model's rating): automatically after every 20 new answers and with **Learn now** (Settings → Learning detection). A model becomes active only with 30 examples and at least 5 on each side; until then the previous detection decides alone, afterwards both are mixed (75 % learned model). The accuracy shown is measured on examples the model did not see while training. **Reset** deletes the examples and the model of a category. The tab **Uncertain cases** in Suggestions shows the pictures the detection is least sure about first – an answer there (`Y`/`N`) teaches the most. Nothing is moved because of it; only the suggestions change.
+
+**Find similar** (key `M` in the large view, button in review, albums, search and folders): the most similar pictures by CLIP vector, with a similarity control. Several selected pictures search for their common mean ("more of this kind"). Results can be dragged into albums (on the phone: **Add to album…**) or put into the review basket together.
+
+**Tags:** every picture is compared with a word list of about 330 terms (English/German: beach, mountains, snow, dog, tractor, wedding …); the best 3–5 are stored. They appear in the detail view (removable one by one), work in search and filters and feed the album name suggestions ("Lisbon – Beach, May 2023"). Own terms in Settings → Automatic tags (`Mähdrescher = combine harvester`).
+
+**Best picture:** in series and in groups of similar duplicates ★ marks the best picture with a short reason ("sharper, better exposed"). It weighs sharpness, exposure, resolution and an appeal value from the CLIP vector (compared with descriptions like "a sharp, well exposed photo") – no extra model.
+
+**Search in videos** (Search → **Make videos searchable**): with low priority the worker computes a picture vector every 3 s (2–5 s, adjustable); the search then also finds places inside videos, and a click jumps there. The job can be paused and cancelled.
+
+**Languages:** German search words are translated for the English CLIP model by a built-in word list (including all tags). A multilingual CLIP model would be several hundred MB and adds little for single words, so it is not offered.
+
+## Phone and tablet
+
+The interface adapts: on the phone (from 360 px) a **bottom bar** with Review, Clean up, Albums, Inbox and Menu, a compact header (mode and dry run stay visible), lists as cards, side panels as a **bottom sheet**, touch targets of at least 44 px, smaller previews and limited preloading. The swipe view is the default for reviewing. **Settings → View on this device** offers *Automatic / Mobile / Desktop* and, for tablets, *Swipe* or *Grid* (remembered per device).
 
 ## Sensitive pictures
 

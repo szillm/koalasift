@@ -10,6 +10,7 @@ import re
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -79,7 +80,7 @@ def main():
         U.shot(page, "wizard-4-flow")
         page.click('[data-testid="wizard-finish"]')
         page.wait_for_selector('[data-testid="nav"]', timeout=15000)
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         check("wizard closed, folders page open", page.locator('[data-testid="wizard"]').count() == 0 and "#/folders" in page.url,
               page.url)
         me = page.evaluate("fetch('/api/me',{headers:{'X-KoalaSift':'1'}}).then(r=>r.json())")
@@ -104,7 +105,7 @@ def main():
             hits = sorted({m.group(0) for m in NC.finditer(txt)})
             check(f"page {name}: no Nextcloud terms", not hits, str(hits))
         page.goto(U.URL + "/#/cleanup")
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         check("cleanup page: hint for other indexing apps instead of occ",
               page.locator('[data-testid="other-apps-hint"]').count() == 1 and page.locator('[data-testid="occ-why"]').count() == 0)
         page.goto(U.URL + "/#/settings")

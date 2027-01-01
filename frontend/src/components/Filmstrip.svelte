@@ -26,6 +26,8 @@
   const seriesItems = $derived(cur?.series ? items.filter((x) => x.series === cur.series) : [])
   const best = $derived.by(() => {
     if (!seriesItems.length) return null
+    const marked = seriesItems.find((x) => x.series_best)       // server: appeal, sharpness, exposure, resolution
+    if (marked) return marked
     const score = (x) => (x.integrity === 'ok' ? 1e12 : 0) + (x.sharpness || 0) * 1e6 + (x.width || 0) * (x.height || 0) / 1e3
     return seriesItems.reduce((a, b) => (score(b) > score(a) ? b : a), seriesItems[0])
   })
@@ -38,7 +40,7 @@
       <span class="label" data-testid="film-series">{t('film.series', { n: cur.series_n, k: cur.series_pos })}</span>
       <button class="btn small" onclick={() => onseries('rest', cur)} data-testid="film-rest">{t('film.rest_remove')}</button>
       <button class="btn small" onclick={() => onseries('all', cur)} data-testid="film-all">{t(cur.series_n === 2 ? 'film.both_keep' : 'film.all_keep')}</button>
-      <button class="btn small" onclick={() => onseries('best', best)} title={best ? best.name : ''} data-testid="film-best">{t('film.best_keep')}</button>
+      <button class="btn small" onclick={() => onseries('best', best)} title={best ? best.name + (best.best_reasons?.length ? ' · ' + best.best_reasons.join(', ') : '') : ''} data-testid="film-best">{t('film.best_keep')}</button>
     {:else}
       <span class="hint">{t('film.no_series')}</span>
     {/if}
@@ -55,6 +57,7 @@
         onclick={() => onpick(i)}>
         {#if thumbUrl(f)}<img src={thumbUrl(f)} alt="" draggable="false" />{:else}<span class="noimg"><Icon name="broken" size={18} /></span>{/if}
         {#if f.media === 'video'}<span class="play" data-testid="film-video"><Icon name="play" size={14} /></span>{/if}
+        {#if f.series_best}<span class="star" title={t('quality.best') + (f.best_reasons?.length ? ': ' + f.best_reasons.join(', ') : '')} data-testid="film-star">★</span>{/if}
       </button>
     {/each}
   </div>
@@ -67,6 +70,7 @@
     white-space: nowrap; overflow: hidden; }
   .srow .btn { padding-top: 2px; padding-bottom: 2px; }
   .label { color: #d9b44a; }
+  .star { position: absolute; left: 2px; top: 0; color: #f5c542; font-size: .9rem; text-shadow: 0 0 3px #000; }
   .hint { color: #777; }
   .track { position: relative; height: 70px; overflow: hidden; }
   .th { position: absolute; top: 6px; left: calc(50% - 35px); width: 70px; height: 52px; padding: 0; border: 3px solid transparent;

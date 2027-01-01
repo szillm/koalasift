@@ -13,6 +13,7 @@ import re
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 URL = os.environ.get("KS_URL", "http://127.0.0.1:8765").rstrip("/")
 USER = os.environ["KS_USER"]
@@ -94,7 +95,7 @@ def info_stable(page, seconds):
     check("next image: info bar scroll position kept", abs(info.evaluate("e => e.scrollTop") - top1) <= 40,
           f"{top1} -> {info.evaluate('e => e.scrollTop')}")
     page.keyboard.press("ArrowLeft")
-    page.wait_for_timeout(800)
+    settle(page, 800)
 
 
 def compare_view(page, counts):
@@ -108,7 +109,7 @@ def compare_view(page, counts):
     check("broken list shows the similarity of the replacement", "vergleich" in sim and "%" in sim, sim)
     page.locator(".list .item").first.click()
     page.wait_for_selector('[data-testid="compare"]')
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     vw = page.viewport_size["width"]
     lw = page.locator('[data-testid="compare-left"]').bounding_box()["width"]
     rw = page.locator('[data-testid="compare-right"]').bounding_box()["width"]
@@ -144,7 +145,7 @@ def lightbox(page, browser):
     page.wait_for_selector('[data-testid="lightbox"]')
     if not page.locator('[data-testid="lightbox-info"]').is_visible():
         page.keyboard.press("i")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     vw = page.viewport_size["width"]
     stage = page.locator('[data-testid="lightbox-stage"]').bounding_box()
     img = page.locator('[data-testid="lightbox-stage"] img.main').evaluate(IMG_BOX)
@@ -187,7 +188,7 @@ def lightbox(page, browser):
     m.wait_for_selector('[data-testid="lightbox"]')
     if not m.locator('[data-testid="lightbox-info"]').is_visible():
         m.locator('[data-testid="info-toggle"]').click()
-    m.wait_for_timeout(800)
+    settle(m, 800)
     st = m.locator('[data-testid="lightbox-stage"]').bounding_box()
     inf = m.locator('[data-testid="lightbox-info"]').bounding_box()
     check("phone: info panel below the image", inf["y"] >= st["y"] + st["height"] - 1, f"{st} {inf}")
@@ -201,7 +202,7 @@ def v234(page):
     """Persons (V2), suggestions (V3), click-through (V4) - read-only except the 'reviewed' flag."""
     page.goto(URL + "/#/people")
     page.wait_for_selector('[data-testid="people-grid"], [data-testid="people-empty"]')
-    page.wait_for_timeout(800)
+    settle(page, 800)
     cards = page.locator('[data-testid="person-card"]')
     if os.environ.get("KS_EXPECT_PERSONS") == "1":
         check("people: persons shown with face pictures", cards.count() >= 2, str(cards.count()))
@@ -212,7 +213,7 @@ def v234(page):
     if cards.count():
         cards.first.click()
         page.wait_for_selector('[data-testid="person-name"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         check("person page: photos grid", page.locator(".tile").count() > 0)
         check("person page: marks keep/neutral/unimportant", page.locator('[data-testid="person-mark"] button').count() == 3)
         shot(page, "08-person")
@@ -222,10 +223,10 @@ def v234(page):
         check("person filter chip in the top bar", chip.count() == 1, "")
         page.goto(URL + "/#/folder?path=" + os.environ.get("KS_LB_FOLDER", "testuser%2Ffiles%2FFotos%2FEvent") + "&recursive=1")
         page.wait_for_selector(".tile, .empty")
-        page.wait_for_timeout(800)
+        settle(page, 800)
         filtered = page.locator(".tile").count()
         page.locator('[data-testid="person-filter"] .x').click()
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         check("person filter narrows the folder view", filtered <= page.locator(".tile").count(), f"{filtered}")
         page.locator(".tile").first.locator("img").first.click()
         page.wait_for_selector('[data-testid="faces-info"]', timeout=8000)
@@ -234,11 +235,11 @@ def v234(page):
 
     page.goto(URL + "/#/suggestions")
     page.wait_for_selector('[data-testid="sugg-tabs"]')
-    page.wait_for_timeout(1500)
-    check("suggestions: six category tabs (incl. failed shots) + WhatsApp + sensitive", page.locator('[data-testid="sugg-tabs"] button').count() == 8)
+    settle(page, 1500)
+    check("suggestions: six category tabs (incl. failed shots) + WhatsApp + sensitive + uncertain cases", page.locator('[data-testid="sugg-tabs"] button').count() == 9)
     for c in ("meme", "screenshot"):
         page.locator(f'[data-testid="sugg-tab-{c}"]').click()
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         shot(page, f"09-sugg-{c}")
     if page.locator(".tile").count():
         page.locator(".tile").first.locator("img").first.click()
@@ -250,9 +251,9 @@ def v234(page):
 
     page.goto(URL + "/#/review")
     page.wait_for_selector('[data-testid="review-filters"]')
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     page.locator('[data-testid="review-folder"]').fill("testuser/files/Fotos")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     cnt = page.locator('[data-testid="review-count"]').inner_text()
     check("review: count for the filters", "von" in cnt, cnt)
     shot(page, "10-review")
@@ -270,7 +271,7 @@ def v234(page):
     check("bins: K puts the picture into 'Bleibt'", page.locator('[data-testid="bin-keep"] .th').count() == 1
           and page.locator('[data-testid="bin-keep-count"]').inner_text() == "1")
     page.keyboard.press("Delete")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     n3 = page.locator('[data-testid="lightbox"] .name').first.inner_text()
     check("bins: Entf puts the picture into 'Wird entfernt' and moves on", n3 != n2
           and page.locator('[data-testid="bin-remove"] .th').count() == 1)
@@ -288,15 +289,15 @@ def v234(page):
     shot(page, "10-review-lightbox")
     page.locator('[data-testid="bins-check"]').click()
     page.wait_for_selector('[data-testid="bins-overview"]')
-    page.wait_for_timeout(800)
+    settle(page, 800)
     check("check: overview with both columns", page.locator('[data-testid="check-remove"] [data-testid="check-tile"]').count() == 1
           and page.locator('[data-testid="check-keep"] [data-testid="check-tile"]').count() == 1)
     page.locator('[data-testid="check-remove"] [data-testid="check-tile-move"]').first.click()
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("check: arrow click moves to the other column", page.locator('[data-testid="check-keep"] [data-testid="check-tile"]').count() == 2
           and page.locator('[data-testid="check-remove"] [data-testid="check-tile"]').count() == 0)
     page.locator('[data-testid="check-keep"] [data-testid="check-tile"]').first.drag_to(page.locator('[data-testid="check-remove"]'))
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     check("check: drag moves to the other column", page.locator('[data-testid="check-remove"] [data-testid="check-tile"]').count() == 1,
           str(page.locator('[data-testid="check-remove-count"]').inner_text()))
     page.wait_for_timeout(800)
@@ -308,7 +309,7 @@ def v234(page):
     page.goto(URL + "/#/review")
     page.reload()
     page.wait_for_selector('[data-testid="bins-summary"]')
-    page.wait_for_timeout(800)
+    settle(page, 800)
     summ = page.locator('[data-testid="bins-summary"]').inner_text()
     check("bins: collection survives a reload", "Wird entfernt: 1" in summ.replace("\n", " ") and "Bleibt: 1" in summ.replace("\n", " "), summ)
     cnt2 = page.locator('[data-testid="review-count"]').inner_text()
@@ -319,7 +320,7 @@ def v234(page):
     page.locator('[data-testid="check-remove-all"]').click()
     page.locator('[data-testid="check-apply"]').click()
     page.locator('.modal button.btn.danger').click()                        # confirm
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     dry = page.locator('.modal').count() and page.locator('.modal').inner_text()
     check("check: moving to the cleanup folder respects the dry run",
           dry and any(n in dry for n in ("_KoalaSift-Cleanup", "_Aufräumen")), str(dry)[:120])
@@ -330,7 +331,7 @@ def v234(page):
         if b == "keep":                                                      # 'remove' is still selected
             page.locator(f'[data-testid="check-{b}-all"]').click()
         page.locator(f'[data-testid="check-{b}"] button:has-text("Aus der Sammlung nehmen")').click()
-        page.wait_for_timeout(800)
+        settle(page, 800)
     check("check: taking pictures out empties the collection",
           page.locator('[data-testid="bins-overview"] [data-testid="check-tile"]').count() == 0)
     basket_grid(page)
@@ -344,7 +345,7 @@ def v234(page):
     if pp:
         page.goto(URL + f"/#/person?id={pp['id']}")
         page.wait_for_selector('[data-testid="person-bins"]')
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         check("person: two areas on the person page", page.locator('[data-testid="person-bins"] [data-testid="bin-remove"]').count() == 1
               and page.locator('[data-testid="person-bins"] [data-testid="bin-keep"]').count() == 1)
         page.locator('.tile .check').first.click()
@@ -356,7 +357,7 @@ def v234(page):
               page.locator('[data-testid="person-bins"] [data-testid="bin-remove-count"]').inner_text() == "1")
         page.locator('[data-testid="person-all-keep"]').click()
         page.locator('.modal button.btn.primary').click()
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         nk = int(page.locator('[data-testid="person-bins"] [data-testid="bin-keep-count"]').inner_text().replace(".", ""))
         check("person: 'Alle Bilder → Bleibt' puts the whole person into the basket", nk >= pp["images"] - 1, f"{nk} vs {pp['images']}")
         shot(page, "11-person-bins")
@@ -366,7 +367,7 @@ def v234(page):
     page.goto(URL + "/#/suggestions")
     page.wait_for_selector('[data-testid="sugg-tabs"]')
     page.locator('[data-testid="sugg-tab-screenshot"]').click()
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     tiles = page.locator('.tile')
     if tiles.count():
         n0 = page.request.get(URL + "/api/suggest?cat=screenshot").json()["total"]
@@ -374,7 +375,7 @@ def v234(page):
         page.wait_for_timeout(300)
         if page.locator('[data-testid="sugg-remove"]').count():
             page.locator('[data-testid="sugg-remove"]').click()
-            page.wait_for_timeout(1500)
+            settle(page, 1500)
         check("suggestions: '→ Wird entfernt' puts it into the basket and drops it from the list",
               page.request.get(URL + "/api/suggest?cat=screenshot").json()["total"] == n0 - 1 and "Sammelkorb" in page.locator('.bar').inner_text(),
               f"{n0} -> {page.request.get(URL + '/api/suggest?cat=screenshot').json()['total']}")
@@ -387,16 +388,16 @@ def v234(page):
     page.wait_for_selector('[data-testid="sugg-tabs"]')
     page.locator('[data-testid="sugg-tab-whatsapp"]').click()
     page.wait_for_selector('[data-testid="wa-subs"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     heads = page.locator('h3.grp').all_inner_texts()
     check("whatsapp: own tab, grouped by sub groups", len(heads) >= 2 and any("Personen" in h for h in heads), str(heads))
     shot(page, "12-whatsapp")
     page.locator('[data-testid="wa-sub-photo_people"]').click()
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     check("whatsapp: sub group filter", page.locator('h3.grp').count() == 0 and page.locator('.tile').count() > 0)
     page.locator('[data-testid="wa-review"]').click()
     page.wait_for_selector('[data-testid="review-filters"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     check("whatsapp: opens the click-through with the cluster as source",
           page.locator('[data-testid="review-cat"]').input_value() == "whatsapp"
           and page.locator('[data-testid="review-sub"]').input_value() == "photo_people", page.url)
@@ -408,7 +409,7 @@ def reasons_ui(page):
     """Disabled start buttons explain themselves; view 'Behalten'."""
     page.goto(URL + "/#/people")
     page.wait_for_selector('[data-testid="faces-start"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     dis = page.locator('[data-testid="faces-start"]').is_disabled()
     why = page.locator('[data-testid="faces-why"]').inner_text() if page.locator('[data-testid="faces-why"]').count() else ""
     # state-dependent: disabled -> a reason must be shown; enabled -> no reason
@@ -453,7 +454,7 @@ def basket_grid(page):
     page.goto(URL + "/#/basket")
     page.reload()
     page.wait_for_selector('[data-testid="check-remove"] [data-testid="check-tile"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     shot(page, "21-basket-grid")
     bad, partial = [], []
     for b in ("remove", "keep"):
@@ -488,7 +489,7 @@ def basket_grid(page):
           page.locator('[data-testid="check-remove"] .colhead').inner_text())
     n_keep = number(page.locator('[data-testid="check-keep-count"]').inner_text())
     page.keyboard.press("ArrowRight")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     check("basket: → moves the selected pictures to 'Bleibt'", number(page.locator('[data-testid="check-keep-count"]').inner_text()) == n_keep + 5)
     tiles = page.locator('[data-testid="check-remove"] [data-testid="check-tile"]')
     tiles.nth(1).dblclick()
@@ -523,9 +524,9 @@ def open_review(page, prefix=None):
     page.goto(URL + "/#/review")
     page.reload()
     page.wait_for_selector('[data-testid="review-filters"]')
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     page.locator('[data-testid="review-folder"]').fill((prefix or os.environ.get("KS_TEST_PREFIX", "testuser/files")) + "/Fotos")
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     page.locator('[data-testid="review-start"]').click()
     page.wait_for_selector('[data-testid="filmstrip"]')
     page.wait_for_timeout(700)
@@ -550,7 +551,7 @@ def filmstrip(page):
               page.locator('[data-testid="film-prev"]').count() == 0 and page.locator('[data-testid="film-next"]').count() == side >= 2, f"side={side}")
         for key in ("k", "Delete", "k", "Delete"):
             page.keyboard.press(key)
-            page.wait_for_timeout(900)
+            settle(page, 900)
         prev, nxt = page.locator('[data-testid="film-prev"]'), page.locator('[data-testid="film-next"]')
         check("film: previous and next pictures as many as fit", prev.count() == min(4, side) and nxt.count() == side, f"{prev.count()} / {nxt.count()} (side {side})")
         bins_ = [e.get_attribute("data-bin") for e in prev.all()][-4:]
@@ -606,15 +607,15 @@ def filmstrip(page):
         open_review(page)
         for key in ("k", "Delete", "k", "Delete"):
             page.keyboard.press(key)
-            page.wait_for_timeout(900)
+            settle(page, 900)
         prev = page.locator('[data-testid="film-prev"]')
         target = prev.nth(prev.count() - 3).get_attribute("title").split(" · ")[0]
         prev.nth(prev.count() - 3).click()
-        page.wait_for_timeout(900)
+        settle(page, 900)
         name = page.locator('[data-testid="lightbox"] .name').first.inner_text()
         check("film: click jumps to the picture", name == target, f"{target} -> {name}")
         page.keyboard.press("k")
-        page.wait_for_timeout(900)
+        settle(page, 900)
         last = page.locator('[data-testid="film-prev"]').last
         check("film: changed decision shows at once (red -> green)", last.get_attribute("data-bin") == "keep"
               and last.evaluate("e => getComputedStyle(e).borderTopColor") == green)
@@ -635,7 +636,7 @@ def filmstrip(page):
                   and page.locator('[data-testid="film-rest"]').count() == 1)
             before = page.request.get(URL + "/api/bins/counts").json()
             page.locator('[data-testid="film-best"]').click()
-            page.wait_for_timeout(1200)
+            settle(page, 1200)
             after = page.request.get(URL + "/api/bins/counts").json()
             check("film: 'Bestes behalten, Rest entfernen' fills the basket",
                   after["keep"] - before["keep"] == 1 and after["remove"] - before["remove"] == n - 1, f"{label}: {before} -> {after}")
@@ -679,7 +680,7 @@ def fast_clicks(page):
             page.keyboard.press("ArrowRight")
             page.wait_for_timeout(50)
         page.keyboard.press("k")                                   # at once, the big picture may still be loading
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         new = {x["id"] for x in page.request.get(URL + "/api/bins").json()["keep"]} - before
         check("fast clicking: K right after quick steps goes to the picture on screen", new == {ids[25]}, f"{new} expected {ids[25]}")
         page.keyboard.press("Escape")
@@ -740,7 +741,7 @@ def v46_ui(page):
     page.wait_for_selector(".page-head")
     page.locator('.page-head input[type="checkbox"]').check()      # with sub folders
     page.wait_for_selector(".tile")
-    page.wait_for_timeout(1200)
+    settle(page, 1200)
     content = page.locator('[data-testid="content"]')
     check("content area has a visible scrollbar", page.evaluate(
         "() => getComputedStyle(document.querySelector('.content')).overflowY") == "scroll")
@@ -818,7 +819,7 @@ def v46_ui(page):
     page.goto(URL + "/#/broken")
     page.wait_for_selector('[data-testid="tab-with"]')
     page.locator('[data-testid="tab-with"]').click()
-    page.wait_for_timeout(1000)
+    settle(page, 1000)
     if page.locator(".list .item").count():
         page.locator(".list .item").first.click()
         page.wait_for_selector('[data-testid="compare"]')
@@ -844,7 +845,7 @@ def v46_ui(page):
         page.goto(URL + "/#/broken")
         page.wait_for_selector('[data-testid="tab-unsure"]')
         page.locator('[data-testid="tab-unsure"]').click()
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         if page.locator(".list .item").count():
             sim = page.locator('[data-testid="best-similarity"]').first.get_attribute("class")
             check("unsure: similarity coloured yellow/orange", "mid" in sim or "low" in sim, sim)
@@ -908,7 +909,7 @@ def v46_ui(page):
 def models_ui(page):
     page.goto(URL + "/#/settings")
     page.wait_for_selector('[data-testid="models"]')
-    page.wait_for_timeout(1500)
+    settle(page, 1500)
     sizes = {k: page.locator(f'[data-testid="model-{k}-size"]').inner_text() for k in ("faces", "clip", "cache")}
     check("settings: storage per model shown", "MB" in sizes["faces"] and "MB" in sizes["clip"], str(sizes))
     check("settings: 'Modell löschen' buttons", page.locator('[data-testid="model-faces-delete"]').is_enabled()
@@ -967,7 +968,7 @@ def main():
             page.fill("input[type=password]", PASS)
             page.click("button.btn.primary")
         page.wait_for_selector(".kpi .value")
-        page.wait_for_timeout(800)
+        settle(page, 800)
         check("sidebar shows the logo with leaf", page.locator('.brand img[src="/brand/koala.svg"]').count() == 1)
         font = page.evaluate("getComputedStyle(document.body).fontFamily")
         check("Inter is the UI font", "Inter" in font, font)
@@ -985,7 +986,7 @@ def main():
         # --- broken page
         page.goto(URL + "/#/broken")
         page.wait_for_selector(".tabs button")
-        page.wait_for_timeout(800)
+        settle(page, 800)
         tabs = page.locator(".tabs button")
         counts = [number(tabs.nth(i).inner_text().split("·")[-1]) for i in range(tabs.count())]
         check("broken: 'mit' + 'unsicher' + 'ohne' tab counts == dashboard number", counts[0] + counts[1] + counts[2] == broken_dash,

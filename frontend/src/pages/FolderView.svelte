@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import { go } from '../lib/router.svelte.js'
   import { untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { t } from '../lib/i18n.js'
@@ -67,6 +68,7 @@
     <button class="btn success" onclick={() => keep([...selected])}><Icon name="check" size={18} />{t('common.keep')}</button>
     <button class="btn danger" onclick={() => remove([...selected])}><Icon name="cleanup" size={18} />{t('common.remove')}</button>
     <AlbumPick ids={[...selected]} />
+    <button class="btn" onclick={() => go('similar', { ids: [...selected].join(',') })} data-testid="sel-similar"><Icon name="search" size={18} />{t('similar.find')}</button>
   </ActionBar>
   </div>
 

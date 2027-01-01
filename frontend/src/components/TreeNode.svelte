@@ -80,4 +80,8 @@
     .stat.muted, .scanned { display: none; }
     .name { max-width: 34vw; }
   }
+  /* phone layout: smaller indent, the row wraps instead of running off the screen */
+  :global(html.ks-phone) .line { flex-wrap: wrap; row-gap: 2px; padding-left: calc(4px + min(var(--d), 6) * 12px); }
+  :global(html.ks-phone) .stat { min-width: 0; }
+  :global(html.ks-phone) .spacer { flex: 1 1 0; }
 </style>

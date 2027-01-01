@@ -27,6 +27,7 @@
 
 <header class="topbar">
   <button class="icon-btn menu" onclick={ontogglenav} aria-label={t('top.menu')}><Icon name="menu" /></button>
+  <a class="icon-btn msearch" href="#/search" aria-label={t('top.search')} data-testid="top-search-m"><Icon name="search" /></a>
   <form class="search" onsubmit={search}>
     <Icon name="search" size={18} />
     <input type="search" placeholder={t('top.search')} bind:value={q} data-testid="top-search" />
@@ -37,7 +38,7 @@
   <div class="wm" role="group" aria-label={t('workmode.label')} data-testid="workmode">
     {#each MODES as m}
       <button class="seg" class:on={wm === m} aria-pressed={wm === m} title={t('workmode.hint_' + m)}
-        onclick={() => setWorkMode(m)} data-testid={`workmode-${m}`}>{t('workmode.' + m)}</button>
+        onclick={() => setWorkMode(m)} data-testid={`workmode-${m}`}><span class="full">{t('workmode.' + m)}</span><span class="short" aria-hidden="true">{t('workmode.' + m).slice(0, 1)}</span></button>
     {/each}
   </div>
   <a href="#/settings" class="mode" class:dry title={dry ? t('top.dryrun_hint') : ''}>
@@ -67,4 +68,25 @@
   @media (max-width: 960px) { .menu { display: inline-grid; } }
   @media (max-width: 760px) { .seg { font-size: .75rem; padding: 6px 8px; } }
   @media (max-width: 600px) { .mode { font-size: 0; padding: 8px; } .mode .dot { width: 10px; height: 10px; } }
+  .msearch, .short { display: none; }
+  /* tablets and small windows: work mode as initials, dry run as the dot only, search field shrinks */
+  @media (max-width: 1100px) {
+    .search { flex: 1 1 140px; min-width: 0; }
+    .full { display: none; }
+    .short { display: inline; }
+    .seg { min-width: 40px; }
+    .mode { font-size: 0; padding: 10px; }
+    .spacer { display: none; }
+  }
+  /* phone layout: compact header - mode and dry run stay visible as small marks with their state */
+  :global(html.ks-phone) .topbar { gap: 6px; padding: 0 8px; }
+  :global(html.ks-phone) .menu { display: inline-grid; }
+  :global(html.ks-phone) .search { display: none; }
+  :global(html.ks-phone) .msearch { display: inline-grid; }
+  :global(html.ks-phone) .topbar :global(.sf) { display: none; }
+  :global(html.ks-phone) .full { display: none; }
+  :global(html.ks-phone) .short { display: inline; }
+  :global(html.ks-phone) .seg { min-width: 44px; min-height: 44px; padding: 0 10px; font-size: .85rem; }
+  :global(html.ks-phone) .mode { font-size: 0; padding: 0; min-width: 44px; min-height: 44px; justify-content: center; }
+  :global(html.ks-phone) .topbar :global(button), :global(html.ks-phone) .topbar :global(a[href]) { min-width: 44px; min-height: 44px; }
 </style>

@@ -208,7 +208,8 @@ def run():
           str([w for w in SECRET_WORDS if w in blob]))
     dump = subprocess.run(["docker", "exec", E.APP, "python", "-c",
                            "import sqlite3,json;from koalasift.config import settings;c=sqlite3.connect(str(settings.index_dir / 'index.db'));"
-                           "print(json.dumps(c.execute('SELECT * FROM sensitive_scan').fetchall()))"], capture_output=True, text=True).stdout
+                           "print(json.dumps(c.execute('SELECT hits, error FROM sensitive_scan').fetchall()))"], capture_output=True, text=True).stdout
+    # only the stored values: the sha column is hex and can contain e.g. "de89" by chance
     check("sensitive: database keeps only numbers per category", dump.strip().startswith("[")
           and not any(w.lower() in dump.lower() for w in SECRET_WORDS), dump[:200])
     logs = subprocess.run(["docker", "logs", E.WORKER], capture_output=True, text=True)

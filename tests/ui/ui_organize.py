@@ -8,6 +8,7 @@ import sys
 from urllib.parse import quote
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -88,7 +89,7 @@ def main():
             page.wait_for_selector('[data-testid="event-album-name"]')
             check("'Als Album anlegen': name prefilled from the event", page.input_value('[data-testid="event-album-name"]') == "UI Testfeier")
             page.click('[data-testid="event-album-create"]')
-            page.wait_for_timeout(800)
+            settle(page, 800)
             new = [a for a in page.request.get(U.URL + "/api/albums").json()["items"] if a["id"] not in albums0]
             check("event detail: 'Album erstellen' creates an album with all pictures", len(new) == 1 and new[0]["name"] == "UI Testfeier"
                   and new[0]["n"] == big["n"], str(new))
@@ -113,7 +114,7 @@ def main():
             page.locator('[data-testid="album-pick"]').click()
             page.fill('[data-testid="album-pick-new-name"]', "UI Auswahl")
             page.locator('[data-testid="album-pick-new-save"]').click()
-            page.wait_for_timeout(800)
+            settle(page, 800)
             sel = [a for a in page.request.get(U.URL + "/api/albums").json()["items"] if a["name"] == "UI Auswahl"]
             check("folder view: 'Zum Album' creates an album from the selection", len(sel) == 1 and sel[0]["n"] == 1, str(sel))
 

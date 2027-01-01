@@ -131,7 +131,7 @@
   .ask > div { flex: 1; min-width: 220px; }
   .card.inbox { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; color: var(--text); }
   .card.inbox:hover { text-decoration: none; }
-  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; margin-bottom: 16px; }
   .mcard { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px;
     color: var(--text); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
   .mcard:hover { text-decoration: none; border-color: var(--ks-anthrazit); }
@@ -153,7 +153,7 @@
   .bar { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; margin: 2px 0; }
   .bar div { height: 100%; background: var(--ks-anthrazit, #555); }
   @media (max-width: 820px) { .arrow { display: none; } }
-  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 14px; }
   .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; color: var(--text); transition: border-color .15s, transform .15s; }
   .kpi:hover { text-decoration: none; border-color: var(--ks-anthrazit); transform: translateY(-1px); }
   .label { color: var(--muted); font-size: .88rem; }

@@ -5,6 +5,7 @@
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -27,7 +28,7 @@ def main():
 
         page.goto(U.URL + "/#/")
         page.wait_for_selector('[data-testid="flow"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         dash = page.locator('[data-testid="dash-access"]')
         check("overview: note about missing rights with a link", dash.count() == 1 and "Fehlende Rechte" in dash.inner_text(),
               dash.inner_text() if dash.count() else "")

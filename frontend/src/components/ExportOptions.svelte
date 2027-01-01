@@ -43,7 +43,7 @@
   .ready { gap: 6px; }
   .chip { border: 1px solid var(--border); background: var(--surface); color: var(--text-2); border-radius: 999px; padding: 4px 12px; cursor: pointer; font: inherit; font-size: .88rem; }
   .chip.active { background: var(--ks-surface); color: var(--text); border-color: var(--ks-anthrazit); font-weight: 600; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 8px 16px; align-items: center; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
   .row { gap: 8px; align-items: center; font-size: .9rem; }
   input[type=number] { width: 90px; }

@@ -113,16 +113,33 @@ def included_folders(con: sqlite3.Connection | None = None) -> set[str]:
     return {r[0] for r in con.execute("SELECT folder FROM scope WHERE included=1")}
 
 
+def _already_set_up(con) -> bool:
+    """An installation that was used before (prefs, decisions, batches or folder rules exist)."""
+    for table in ("st.folders", "st.prefs", "st.batches", "st.file_flags", "st.review_bin"):
+        if con.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
+            return True
+    return False
+
+
 def import_preselection() -> None:
-    """Import an optional preselection file once (when no rules exist yet).
+    """Import an optional preselection file AT MOST ONCE, on a fresh installation.
 
     Format: {"folders": [{"path": "...", "mode": "exclude", "role": "backup"}, ...]}
+
+    The import is remembered in the pref preselect_imported and the file is renamed to
+    <name>.imported. An installation that was already used (see _already_set_up) never imports,
+    so clearing the folder selection does not bring an old preselection back on the next start.
     """
+    import time
+    from .db import get_prefs, set_prefs
     f = os.environ.get("KS_PRESELECT_FILE") or str(settings.state_dir / "preselect.json")
     con = get_con()
     if not os.path.exists(f):
         return
-    if con.execute("SELECT COUNT(*) FROM st.folders").fetchone()[0]:
+    if get_prefs(con).get("preselect_imported"):
+        return
+    if _already_set_up(con):
+        set_prefs({"preselect_imported": time.time()}, con)
         return
     try:
         data = json.load(open(f, encoding="utf-8"))
@@ -134,3 +151,8 @@ def import_preselection() -> None:
                 "INSERT OR REPLACE INTO st.folders(path, mode, role) VALUES(?,?,?)",
                 (norm_rel(e["path"]), e.get("mode"), e.get("role")),
             )
+    set_prefs({"preselect_imported": time.time()}, con)
+    try:
+        os.replace(f, f + ".imported")
+    except OSError:
+        pass                                  # read-only file: the pref alone prevents a second import

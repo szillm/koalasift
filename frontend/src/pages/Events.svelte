@@ -19,6 +19,7 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import AlbumPanel from '../components/AlbumPanel.svelte'
+  import Sheet from '../components/Sheet.svelte'
   import { storeSet } from '../lib/storage.js'
   import { albumsTick, dragEvent, dragIds } from '../lib/albums.svelte.js'
 
@@ -84,7 +85,7 @@
   // "Als Album anlegen": name from the event, can be changed before it is created
   let albumFor = $state(null)
   let albumName = $state('')
-  function askAlbum(e) { albumFor = e.id; albumName = e.title || '' }
+  function askAlbum(e) { albumFor = e.id; albumName = e.user_title || e.name_suggestion || e.title || '' }
   async function createAlbum() {
     const name = albumName.trim()
     if (!name) return
@@ -182,7 +183,7 @@
           {#if !shownItems.length}<div class="empty small" data-testid="organize-none-kept">{t('organize.none_kept')}</div>{/if}
           <JustifiedGrid items={shownItems} {selected} onopen={(i) => (open = i)} testid="event-tile" ondragstart={tileDrag} />
         </div>
-        <aside class="card oside" data-testid="organize-albums"><AlbumPanel ids={() => [...selected]} /></aside>
+        <Sheet label={t('nav.albums')} testid="organize-albums" cls="card oside"><AlbumPanel ids={() => [...selected]} /></Sheet>
       </div>
     {/if}
   </div>
@@ -254,7 +255,7 @@
 
 <style>
   .olayout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
-  .oside { position: sticky; top: 12px; max-height: calc(100vh - 40px); overflow-y: auto; }
+  :global(.oside) { position: sticky; top: 12px; max-height: calc(100vh - 40px); overflow-y: auto; }
   .ofilter { margin-bottom: 8px; gap: 12px; flex-wrap: wrap; }
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
   .seg button { background: none; border: 0; padding: 6px 12px; color: var(--text-2); font: inherit; font-size: .85rem; cursor: pointer; }
@@ -265,7 +266,7 @@
   @media (max-width: 1000px) { .olayout { grid-template-columns: 1fr; } }
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
   .leftcol { min-width: 0; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 14px; }
   .ecard { display: flex; flex-direction: column; overflow: hidden; padding: 0; color: var(--text); }
   .ecard:hover { text-decoration: none; border-color: var(--ks-muted); }
   .cover { position: relative; aspect-ratio: 4 / 3; background: var(--surface-2); }

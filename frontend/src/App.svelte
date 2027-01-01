@@ -40,18 +40,21 @@
   import MapPage from './pages/Map.svelte'
   import Diagnose from './pages/Diagnose.svelte'
   import Help from './pages/Help.svelte'
+  import Similar from './pages/Similar.svelte'
   import Tour from './components/Tour.svelte'
   import Shortcuts from './components/Shortcuts.svelte'
   import { preferSwipe } from './lib/mobile.js'
   import { go } from './lib/router.svelte.js'
   import Wizard from './components/Wizard.svelte'
+  import BottomNav from './components/BottomNav.svelte'
+  import { view, isPhoneView } from './lib/viewmode.svelte.js'
 
   const pages = {
     overview: Overview, folders: Folders, folder: FolderView, broken: Broken, dupes: Dupes,
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
     events: Events, albums: Albums, structure: Structure, library: Library, inbox: Inbox, stats: Stats, dates: Dates, swipe: Swipe,
-    search: Search, map: MapPage, diagnose: Diagnose, help: Help,
+    search: Search, map: MapPage, diagnose: Diagnose, help: Help, similar: Similar,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped
@@ -62,7 +65,25 @@
     if (app.me && !app.me.wizard_done && !(app.me.libraries || []).length) showWizard = true
   })
   let navOpen = $state(false)
+  const phone = $derived(view.width > 0 && view.mode && isPhoneView())
   let contentEl = $state()
+  // narrow screens: grids of rows become cards; each cell gets the column title as its label.
+  // They appear after their data loads, so they are labelled again (debounced) whenever the page changes.
+  function tableLabels() {
+    for (const tb of document.querySelectorAll('.content table')) {
+      const heads = [...tb.querySelectorAll('thead th')].map((th) => th.textContent.trim())
+      if (!heads.length) continue
+      for (const tr of tb.querySelectorAll('tbody tr')) [...tr.children].forEach((td, i) => { if (heads[i] && td.dataset.label !== heads[i]) td.dataset.label = heads[i] })
+    }
+  }
+  $effect(() => {
+    if (!phone || !contentEl) return
+    let tm = null
+    const mo = new MutationObserver(() => { clearTimeout(tm); tm = setTimeout(tableLabels, 150) })
+    mo.observe(contentEl, { childList: true, subtree: true })
+    tableLabels()
+    return () => { mo.disconnect(); clearTimeout(tm) }
+  })
 
   let setup = $state(null)   // { needed, min_password } while not logged in
   async function loadMe() {
@@ -147,7 +168,7 @@
 {:else if app.authed === false}
   <Login onlogin={loadMe} />
 {:else if app.authed}
-  <div class="shell" class:nav-open={navOpen}>
+  <div class="shell" class:nav-open={navOpen} class:phone>
     <Sidebar onnavigate={() => (navOpen = false)} />
     <div class="backdrop" onclick={() => (navOpen = false)} role="presentation"></div>
     <div class="main">
@@ -161,6 +182,7 @@
           {/key}
         {/if}
       </div>
+      {#if phone}<BottomNav onmenu={() => (navOpen = !navOpen)} />{/if}
       {#if app.toTop}
         <button class="totop fade-in" onclick={() => contentEl.scrollTo({ top: 0, behavior: 'smooth' })} title={t('common.to_top')}
           aria-label={t('common.to_top')} data-testid="to-top"><Icon name="chevron" size={20} /></button>
@@ -191,6 +213,13 @@
     background: var(--surface-2); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: var(--shadow); }
   .totop :global(svg) { transform: rotate(-90deg); }
   .totop:hover { background: var(--surface-3); }
+  .shell.phone .content { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .shell.phone .totop { bottom: calc(74px + env(safe-area-inset-bottom)); }
+  :global(html.ks-phone) .shell { grid-template-columns: 1fr; }
+  :global(html.ks-phone) .shell :global(aside.sidebar) { position: fixed; z-index: 60; left: 0; top: 0; bottom: 0;
+    transform: translateX(-100%); transition: transform .2s ease; box-shadow: var(--shadow); }
+  :global(html.ks-phone) .shell.nav-open :global(aside.sidebar) { transform: none; }
+  :global(html.ks-phone) .shell.nav-open .backdrop { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 50; }
   @media (max-width: 960px) {
     .shell { grid-template-columns: 1fr; }
     .shell :global(aside.sidebar) { position: fixed; z-index: 60; left: 0; top: 0; bottom: 0; transform: translateX(-100%);

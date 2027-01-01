@@ -92,6 +92,7 @@
     {#key item.id}
       {#if settledId === item.id}
         <video class="vid" controls preload="metadata" playsinline src={originalUrl(item)} poster={previewUrl(item)} data-testid="video-player"
+          onloadedmetadata={(e) => { if (item.at) e.currentTarget.currentTime = item.at }}
           onerror={() => (badSrc = 'video:' + item.id)}><track kind="captions" /></video>
       {:else if item.thumb}<img class="ph" src={thumbUrl(item)} alt="" draggable="false" />{/if}
     {/key}

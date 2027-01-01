@@ -92,7 +92,7 @@
 
 <style>
   .naming { display: flex; flex-direction: column; gap: 8px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px 12px; align-items: end; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr)); gap: 8px 12px; align-items: end; }
   .wide { grid-column: 1 / -1; }
   .field { display: flex; flex-direction: column; gap: 4px; font-size: .85rem; color: var(--text-2); }
   .tokens { display: flex; flex-wrap: wrap; gap: 6px; }

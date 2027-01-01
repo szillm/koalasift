@@ -26,6 +26,8 @@ KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS
 - [Videos](#videos)
 - [Einsortieren](#einsortieren)
 - [Inhaltssuche](#inhaltssuche)
+- [Lernende Erkennung, Schlagworte und Ähnliche](#lernende-erkennung-schlagworte-und-ähnliche)
+- [Handy und Tablet](#handy-und-tablet)
 - [Sensible Bilder](#sensible-bilder)
 - [Karte](#karte)
 - [Home Assistant (MQTT)](#home-assistant-mqtt)
@@ -216,6 +218,24 @@ Der zweite Teil des Ablaufs, nach dem Aufräumen: **Ereignisse**, **Alben** und 
 ## Inhaltssuche
 
 Das Suchfeld oben sucht nach dem **Inhalt** von Bildern und Videos: *Strand*, *Hund im Schnee*, *Geburtstagskuchen* – auf Deutsch oder Englisch (eine eingebaute Wortliste übersetzt für das Modell). Die Treffer sind nach Ähnlichkeit sortiert, lassen sich filtern (Fotos/Videos, Jahr, Quelle, nur übernommene) und in Alben ziehen. Dafür wird das optionale CLIP-Modell genutzt (siehe [Optionale KI-Funktionen](#optionale-ki-funktionen)); die Bildwerte berechnet der Worker nach jedem Scan, die Suche selbst läuft auf deinem Server. Nach **Dateinamen** sucht man von derselben Seite aus mit **Stattdessen nach Dateinamen suchen**.
+
+## Lernende Erkennung, Schlagworte und Ähnliche
+
+**So lernt die Erkennung:** Jede Antwort zu einem Vorschlag wird als Beispiel gespeichert – „ist ein Meme“ (Wird entfernt) ebenso wie „ist es nicht“ (Bleibt, **Kein(e) …** oder Taste `N`). Ein Bleibt in der Vorschlagsliste zählt als schwaches Nein. Die Beispiele hängen an der Prüfsumme des Bildes und überstehen Umbenennen, Verschieben und ein Zurücksetzen des Index. Für jede Kategorie (Memes, Screenshots, Dokumente, Fehlaufnahmen, sensible Bilder) trainiert der Worker ein kleines Zusatzmodell (logistische Regression) auf dem CLIP-Bildvektor und den bisherigen Merkmalen (Kamera-EXIF, Format, Seitenverhältnis, Schärfe, Helligkeit, Gesichter, Einstufung des Grundmodells): automatisch nach je 20 neuen Antworten und mit **Jetzt lernen** (Einstellungen → Lernende Erkennung). Aktiv wird ein Modell erst ab 30 Beispielen mit mindestens 5 je Seite; bis dahin entscheidet die bisherige Erkennung allein, danach werden beide gemischt (75 % gelerntes Modell). Die angezeigte Trefferquote wird auf Beispielen gemessen, die das Modell beim Training nicht gesehen hat. **Zurücksetzen** löscht Beispiele und Modell einer Kategorie. Der Reiter **Unsichere Fälle** unter Vorschläge zeigt die Bilder zuerst, bei denen die Erkennung am unsichersten ist – dort bringt jede Antwort (`J`/`N`) am meisten. Verschoben wird dadurch nichts; es ändern sich nur die Vorschläge.
+
+**Ähnliche finden** (Taste `M` in der Großansicht, Knopf in Sichten, Alben, Suche und Ordnern): die ähnlichsten Bilder nach dem CLIP-Vektor, mit einem Regler für die Ähnlichkeit. Mehrere ausgewählte Bilder suchen nach ihrem gemeinsamen Mittelwert („mehr von dieser Art“). Die Treffer lassen sich in Alben ziehen (auf dem Handy: **Zu Album hinzufügen…**) oder gesammelt in den Sammelkorb legen.
+
+**Schlagworte:** Jedes Bild wird mit einer Begriffsliste von rund 330 Wörtern (Deutsch/Englisch: Strand, Berge, Schnee, Hund, Traktor, Hochzeit …) verglichen; die besten 3–5 werden gespeichert. Sie stehen in der Detailansicht (einzeln entfernbar), gelten in Suche und Filtern und ergänzen die Namensvorschläge für Alben („Lissabon – Strand, Mai 2023“). Eigene Begriffe unter Einstellungen → Automatische Schlagworte (`Mähdrescher = combine harvester`).
+
+**Bestes Bild:** In Serien und bei ähnlichen Dubletten markiert ★ das beste Bild mit kurzer Begründung („schärfer, besser belichtet“). Bewertet werden Schärfe, Belichtung, Auflösung und ein Ästhetikwert aus dem CLIP-Vektor (Vergleich mit Beschreibungen wie „ein scharfes, gut belichtetes Foto“) – ohne zusätzliches Modell.
+
+**Videos durchsuchen** (Suche → **Videos durchsuchbar machen**): Der Worker berechnet mit niedriger Priorität alle 3 s (einstellbar 2–5 s) einen Bildvektor; die Suche findet dann auch Stellen in Videos, ein Klick springt dorthin. Der Auftrag lässt sich pausieren und abbrechen.
+
+**Mehrsprachigkeit:** Deutsche Suchbegriffe übersetzt eine eingebaute Wortliste (inklusive aller Schlagworte) für das englische CLIP-Modell. Ein mehrsprachiges CLIP-Modell wäre mehrere Hundert MB groß und bringt für einzelne Begriffe kaum mehr; es wird deshalb nicht angeboten.
+
+## Handy und Tablet
+
+Die Oberfläche passt sich an: auf dem Handy (ab 360 px) eine **untere Leiste** mit Sichten, Aufräumen, Alben, Eingang und Menü, ein kompakter Kopf (Modus und Probelauf bleiben sichtbar), Tabellen als Karten, Seitenleisten als **Bottom-Sheet**, Tippflächen von mindestens 44 px, kleinere Vorschaubilder und begrenztes Vorladen. Die Wisch-Ansicht ist beim Sichten der Standard. Unter **Einstellungen → Ansicht auf diesem Gerät** lässt sich *Automatisch / Mobil / Desktop* wählen und für Tablets *Wischen* oder *Raster* (pro Gerät gemerkt).
 
 ## Sensible Bilder
 

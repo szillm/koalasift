@@ -23,10 +23,14 @@ import re
 
 import numpy as np
 
-from . import classify, failed
+import logging
+
+from . import classify, failed, learn
 from .catalog import get_catalog, has_camera, public, severity_of
 from .db import get_con, get_prefs
 from .i18n import tr
+
+log = logging.getLogger("koalasift.suggest")
 
 CATS = ("meme", "screenshot", "greeting", "document", "poor", "failed")
 _WA = re.compile(r"^(img|vid)-\d{8}-wa\d+", re.I)
@@ -113,6 +117,12 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
              and (shas_filter is None or f["sha256"] in shas_filter)]
     persons = _persons_by_sha(con)
     ai_rows, probs = _ai(con, {f["sha256"] for f in files})
+    try:                                       # learned models (only categories with enough examples)
+        learned = learn.probabilities(con, list(ai_rows))
+    except Exception:
+        log.exception("learned models not applied")
+        learned = {}
+    said_no = {(r[0], r[1]) for r in con.execute("SELECT sha, category FROM st.learn_examples WHERE label=0")}
     items, counts = [], {c: 0 for c in CATS}
     counts["protected"] = 0
     counts["in_basket"] = 0
@@ -216,6 +226,15 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
             why["failed"] = fw
             if s["poor"] <= s["failed"] + 0.1:
                 s["poor"] = 0.0
+        lp = learned.get(f["sha256"])
+        if lp:
+            for c in CATS:
+                lc = learn.learn_cat(c)
+                # a "certain" failed shot only gives way to a clear learned "no" (p < 0.15)
+                if lc in lp and not (c == "failed" and level == "certain" and lp[lc] >= 0.15):
+                    s[c] = learn.mix(s[c], lp[lc])
+                    if c != "greeting" and c != "poor":
+                        why[c].insert(0, tr("learn.why", pct=int(round(lp[lc] * 100))))
         best = max(CATS, key=lambda c: s[c])
         score = round(min(1.0, max(0.0, s[best])), 3)
         wa = whatsapp_evidence(f)
@@ -244,6 +263,8 @@ def compute(folder: str | None = None, shas_filter: set[str] | None = None,
                              "likely": not (_WA_NAME.search(name) or "whatsapp" in f["folder"].lower())})
         if score < min_score and best != "failed":
             continue
+        if (f["sha256"], learn.learn_cat(best)) in said_no and not include_all:
+            continue                           # the user said "not this category" for this picture
         counts[best] += 1
         item = {**public(f), "category": best, "score": score,
                 "reasons": why[best] or [tr("suggest.ai_classification")], "persons": len(marks)}

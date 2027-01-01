@@ -289,6 +289,11 @@ def compute(con=None, level: str = "", cat: str = "") -> dict:
     probs = clip_probs(con)
     ocr = {r["sha"]: (json.loads(r["hits"]) if r["hits"] else None) for r in con.execute("SELECT sha, hits FROM sensitive_scan")}
     dec = decisions(con)
+    from . import learn
+    try:
+        lp = learn.probabilities(con, list(probs), ("sensitive",))
+    except Exception:
+        lp = {}
     items, marked = [], []
     counts = {"certain": 0, "suspect": 0, "marked": 0, **{c: 0 for c in CATS}}
     seen = set()
@@ -305,6 +310,12 @@ def compute(con=None, level: str = "", cat: str = "") -> dict:
         if d and d["state"] == "not":
             continue
         j = judge(probs.get(sha), ocr.get(sha), th)
+        p_l = lp.get(sha, {}).get("sensitive")
+        if p_l is not None:                    # learned from the user's decisions (only when active)
+            if j and j[1] == "suspect" and p_l < 0.2:
+                j = None
+            elif not j and p_l > 0.8:
+                j = ((probs.get(sha) or ("document",))[0], "suspect")
         if not j:
             continue
         seen.add(sha)
@@ -344,6 +355,12 @@ def mark(ids: list[int], state: str | None, cat: str = "", con=None) -> int:
                 con.execute("INSERT INTO st.sensitive(sha, state, cat, at) VALUES(?,?,?,?) ON CONFLICT(sha) DO UPDATE SET "
                             "state=excluded.state, cat=COALESCE(excluded.cat, st.sensitive.cat), at=excluded.at",
                             (f["sha256"], state, cat or None, time.time()))
+        from . import learn                    # every decision is also an example for the learning detection
+        for f in files.values():
+            if state is None:
+                learn.remove_example(con, f["sha256"], "sensitive")
+            else:
+                learn.add_example(con, f["sha256"], "sensitive", state == "sensitive")
     return len(files)
 
 

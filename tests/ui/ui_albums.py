@@ -15,6 +15,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -156,7 +157,7 @@ def run(page):
     check("arrow moves a picture in the manual order", after[:2] == [before[1], before[0]] and after[2:] == before[2:], f"{before} -> {after}")
     tiles = page.locator('[data-testid="album-manual"] [data-testid="album-tile"]')
     tiles.nth(0).drag_to(tiles.nth(2))
-    page.wait_for_timeout(800)
+    settle(page, 800)
     dragged = [x["id"] for x in api(page, f"/api/albums/{urlaub['id']}")["items"]]
     check("drag and drop changes the manual order", dragged != after and sorted(dragged) == sorted(after), f"{after} -> {dragged}")
     page.select_option('[data-testid="album-sort"]', "date_asc")

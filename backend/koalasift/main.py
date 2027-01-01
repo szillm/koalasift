@@ -12,7 +12,7 @@ import os
 import posixpath
 import threading
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,7 @@ from fastapi import Body, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, models, cleanup_view, occ, organize, review_state, sources, suggest
+from . import access, actions, albums, auth, i18n, bins, broken, classify, dupes, events, faces, geo, imaging, learn, models, cleanup_view, occ, organize, review_state, sources, suggest
 import functools
 from .catalog import Row, cache_slot, get_catalog, public
 from .config import DEFAULT_PREFS, settings
@@ -247,7 +247,7 @@ def prefs_put(body: dict = Body(...)):
     for k, v in body.items():
         if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path",
                                            "auto_scan_last", "inbox_since", "album_export_webdav", "update_last", "update_latest",
-                                           "update_notes", "update_error") or k.startswith(("backup_", "selfbackup_", "mqtt_", "map_", "sensitive_folder")):
+                                           "update_notes", "update_error", "tags_sig", "tag_terms_extra", "preselect_imported") or k.startswith(("backup_", "selfbackup_", "mqtt_", "map_", "sensitive_folder")):
             # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export;
             # backup warning: /api/backup; the rest is kept by KoalaSift itself
             continue
@@ -272,6 +272,8 @@ def prefs_put(body: dict = Body(...)):
         clean["events_gps_km"] = max(1.0, min(2000.0, clean["events_gps_km"]))
     if "events_min_items" in clean:
         clean["events_min_items"] = max(2, min(50, clean["events_min_items"]))
+    if "video_frame_step" in clean:
+        clean["video_frame_step"] = max(2.0, min(5.0, clean["video_frame_step"]))
     if "auto_scan_time" in clean:
         from .inbox import parse_time
         hm = parse_time(clean["auto_scan_time"])
@@ -1602,6 +1604,13 @@ def _event_rows(con) -> list[dict]:
     for r in con.execute("SELECT event_id, COUNT(*) n FROM event_suggest GROUP BY event_id"):
         sugg[r["event_id"]] = r["n"]
     names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM st.persons")}
+    from . import tags as tags_
+    tag_of: dict[str, list[str]] = defaultdict(list)
+    removed = {(r[0], r[1]) for r in con.execute("SELECT sha, tag FROM st.tag_removed")}
+    for r in con.execute("SELECT sha, tag FROM file_tags"):
+        if (r[0], r[1]) not in removed:
+            tag_of[r[0]].append(r[1])
+    tlabels = tags_.label_map(con) if tag_of else {}
     out = []
     for r in con.execute("SELECT * FROM events ORDER BY start_at DESC"):
         e = events.public(dict(r), titles)
@@ -1615,6 +1624,9 @@ def _event_rows(con) -> list[dict]:
         e["persons"] = [{"id": pid, "name": names.get(pid), "n": n} for pid, n in json.loads(r["persons"] or "[]")
                         if pid in names]
         e["suggestions"] = sugg.get(e["id"], 0)
+        tc = Counter(tg for sh in shas for tg in tag_of.get(sh, ()))
+        top = [(k, tlabels.get(k, k), k) for k, n in tc.most_common(6) if n >= max(2, len(shas) // 5)]
+        e["name_suggestion"] = events.name_suggestion(dict(r), top)
         e["_shas"] = shas
         out.append(e)
     return out
@@ -2024,12 +2036,79 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
     return {**r, "total": len(items), "items": items[offset: offset + limit]}
 
 
+# ---------------------------------------------------------------- learning detection (learn.py)
+@app.get("/api/learn/status")
+def learn_status():
+    return learn.status(get_con())
+
+
+@app.post("/api/learn/example")
+def learn_example(body: dict = Body(...)):
+    """{id, category, positive, source?}: one decision as example; positive=null removes it."""
+    f = get_catalog().files.get(int(body.get("id") or 0))
+    if not f:
+        raise HTTPException(404, tr("actions.file_not_found"))
+    if not learn.learn_cat(str(body.get("category") or "")):
+        raise HTTPException(400, "category")
+    con = get_con()
+    with tx(con):
+        if body.get("positive") is None:
+            learn.remove_example(con, f["sha256"], body["category"])
+            return {"ok": True, "removed": True}
+        r = learn.add_example(con, f["sha256"], body["category"], bool(body["positive"]),
+                              str(body.get("source") or "decision"))
+    return {"ok": True, **r}
+
+
+@app.post("/api/learn/train")
+def learn_train():
+    con = get_con()
+    with tx(con):
+        row = con.execute("SELECT id FROM jobs WHERE kind='learn' AND status IN ('queued','running')").fetchone()
+        if row:
+            return {"id": row[0], "already": True}
+        now = time.time()
+        cur = con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES('learn','queued','{}',?,?)",
+                          (now, now))
+    return {"id": cur.lastrowid}
+
+
+@app.post("/api/learn/reset")
+def learn_reset(body: dict = Body(default={})):
+    cat = body.get("category") or None
+    if cat and not learn.learn_cat(cat):
+        raise HTTPException(400, "category")
+    con = get_con()
+    with tx(con):
+        n = learn.reset(con, cat)
+    return {"ok": True, "removed": n}
+
+
+@app.get("/api/learn/uncertain")
+def learn_uncertain(cat: str = "meme", limit: int = 60):
+    """The pictures the detection is least sure about, first: a click on yes/no teaches most there."""
+    c = learn.learn_cat(cat)
+    if not c:
+        raise HTTPException(400, "category")
+    con = get_con()
+    cat_ = get_catalog()
+    done = {r[0] for r in con.execute("SELECT sha FROM st.learn_examples WHERE category=?", (c,))}
+    files: dict[str, dict] = {}
+    for f in cat_.files.values():
+        if f["sha256"] not in done and sources.in_filter(f["path"]):
+            files.setdefault(f["sha256"], f)
+    got, total, has_model = learn.uncertain(con, c, list(files), max(1, min(500, limit)))
+    items = [{**public(files[s_]), "p": round(p, 3)} for s_, p in got]
+    return {"items": items, "total": total, "model": has_model, "category": c}
+
+
 # ---------------------------------------------------------------- review mode
 @app.get("/api/review")
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
                 sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
                 limit: int | None = None, kept: bool = False, noalbum: bool = False, year: str = "",
-                event: int | None = None, place: str = "", scene: str = "", inbox: bool = False, bbox: str = ""):
+                event: int | None = None, place: str = "", scene: str = "", inbox: bool = False, bbox: str = "",
+                tag: str = ""):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
     'reviewed' flag and not in one of the two review basket columns).
@@ -2056,6 +2135,11 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
         flags.setdefault(p, set()).add(fl)
     binned = bins.paths(con)
     items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
+    if tag:                                                           # automatic tag (tags.py)
+        from . import tags
+        key = tags.match_key(con, tag) or tag
+        tshas = tags.shas_with(con, key)
+        items = [f for f in items if f["sha256"] in tshas]
     if bbox:                                                          # map: pictures inside a drawn rectangle
         from . import mapview
         bb = mapview.parse_bbox(bbox)
@@ -2092,6 +2176,7 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
     while 0 < hi < len(items) and _related(items[hi - 1], items[hi]):
         hi += 1
     series = _series(items, lo, hi)
+    _series_best(con, items, series)
     out = []
     for k, f in enumerate(page, start=offset):
         d = public(f)
@@ -2196,6 +2281,22 @@ def _series(items: list, lo: int = 0, hi: int | None = None) -> dict[int, dict]:
 
 
 
+def _series_best(con, items: list, series: dict[int, dict]) -> None:
+    """Mark the best picture of each series (quality.py): series_best + short reasons."""
+    from . import quality
+    groups: dict[int, list[int]] = {}
+    for k, s_ in series.items():
+        groups.setdefault(s_["series"], []).append(k)
+    for ks in groups.values():
+        try:
+            best, why = quality.best_of(con, [items[k] for k in ks])
+        except Exception:
+            continue
+        for k in ks:
+            if items[k]["id"] == best:
+                series[k] = {**series[k], "series_best": True, "best_reasons": [render(r) for r in why]}
+
+
 # ---------------------------------------------------------------- review basket
 @app.get("/api/bins")
 @filtered("remove", "keep")
@@ -2208,7 +2309,7 @@ def bins_counts():
     return bins.counts()
 
 
-SOURCES = ("review", "suggestion", "person")
+SOURCES = ("review", "suggestion", "person", "similar")
 
 
 @app.post("/api/bins/put")
@@ -2217,7 +2318,17 @@ def bins_put(body: dict = Body(...)):
     if b not in (*bins.BINS, None):
         raise HTTPException(400, "bin")
     src = body.get("source") if body.get("source") in SOURCES else None
-    return {"ok": True, "count": bins.put([int(i) for i in body.get("ids", [])], b, src)}
+    ids = [int(i) for i in body.get("ids", [])]
+    n = bins.put(ids, b, src)
+    lc = learn.learn_cat(str(body.get("learn") or ""))
+    if lc and b in ("keep", "remove"):        # a decision in a suggestion list is an example
+        con = get_con()
+        cat_ = get_catalog()
+        with tx(con):
+            for i in ids:
+                if f := cat_.files.get(i):
+                    learn.add_example(con, f["sha256"], lc, b == "remove")
+    return {"ok": True, "count": n}
 
 
 @app.post("/api/bins/person")
@@ -2511,6 +2622,91 @@ def search_get(q: str = "", media: str = "", year: str = "", source: str = "", k
     if media not in ("", "image", "video"):
         raise HTTPException(400, tr("main.invalid_value", key="media"))
     return search.search(q.strip()[:200], media=media, year=year[:4], source=source, kept=kept, limit=max(1, min(2000, limit)))
+
+
+@app.get("/api/similar")
+def similar_get(ids: str = "", min_sim: float = 0.8, limit: int = 300, media: str = ""):
+    """"More like this": the most similar pictures to one or several (mean of their CLIP vectors)."""
+    from . import search
+    try:
+        id_list = [int(x) for x in ids.split(",") if x.strip()][:200]
+    except ValueError:
+        raise HTTPException(400, tr("main.invalid_value", key="ids"))
+    if not id_list:
+        raise HTTPException(400, tr("main.no_images_selected"))
+    if media not in ("", "image", "video"):
+        raise HTTPException(400, tr("main.invalid_value", key="media"))
+    return search.similar(id_list, max(0.3, min(0.99, float(min_sim))), max(1, min(2000, limit)), media)
+
+
+# ---------------------------------------------------------------- automatic tags (tags.py)
+@app.get("/api/tags")
+def tags_list():
+    from . import tags
+    return {"items": tags.counts(get_con())}
+
+
+@app.get("/api/tags/terms")
+def tags_terms():
+    from . import tags
+    con = get_con()
+    extra = get_prefs(con).get("tag_terms_extra") or []
+    return {"standard": len(tags.TERMS), "extra": extra, "total": len(tags.terms(con))}
+
+
+@app.put("/api/tags/terms")
+def tags_terms_put(body: dict = Body(...)):
+    """Own terms ("Deutsch = english" per line); the tags are computed again by the worker."""
+    from . import classify, tags
+    lines = body.get("extra")
+    if not isinstance(lines, list):
+        raise HTTPException(400, tr("main.invalid_value", key="extra"))
+    con = get_con()
+    parsed = tags.parse_extra(lines)
+    set_prefs({"tag_terms_extra": [f"{de} = {en}" if de != en else de for de, en in parsed]}, con)
+    if classify.models_present():
+        with tx(con):
+            if not con.execute("SELECT 1 FROM jobs WHERE kind='tags' AND status IN ('queued','running')").fetchone():
+                now = time.time()
+                con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES('tags','queued','{}',?,?)",
+                            (now, now))
+    return tags_terms()
+
+
+@app.get("/api/files/{fid}/tags")
+def file_tags(fid: int):
+    from . import tags
+    f = get_catalog().files.get(fid)
+    if not f:
+        raise HTTPException(404, tr("actions.file_not_found"))
+    return {"items": tags.of_sha(get_con(), f["sha256"])}
+
+
+@app.delete("/api/files/{fid}/tags/{tag}")
+def file_tag_remove(fid: int, tag: str):
+    from . import tags
+    f = get_catalog().files.get(fid)
+    if not f:
+        raise HTTPException(404, tr("actions.file_not_found"))
+    con = get_con()
+    with tx(con):
+        tags.remove(con, f["sha256"], tag[:80])
+    return {"items": tags.of_sha(con, f["sha256"])}
+
+
+@app.get("/api/videoframes/status")
+def videoframes_status():
+    from . import videoframes
+    return videoframes.status(get_con())
+
+
+@app.post("/api/videoframes/start")
+def videoframes_start():
+    """Make videos searchable: frame vectors every few seconds (job "videoframes")."""
+    from . import classify
+    if not classify.models_present():
+        raise HTTPException(409, tr("main.classify_models_missing"))
+    return _create_job("videoframes")
 
 
 @app.get("/api/search/status")

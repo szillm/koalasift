@@ -8,6 +8,7 @@ list first, main person section, no JavaScript errors."""
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -30,7 +31,7 @@ def main():
         page.reload()
         page.wait_for_selector('[data-testid="library-page"]')
         page.wait_for_selector('[data-testid="library-selection"]', timeout=20000)
-        page.wait_for_timeout(800)
+        settle(page, 800)
         check("target folder shown", "Bibliothek" in page.locator('[data-testid="library-path"]').inner_text())
         check("structure preset selected", page.locator('[data-testid="library-template"]').input_value() != "")
         inc = page.locator('[data-testid="library-include"]').inner_text()
