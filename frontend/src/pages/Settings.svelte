@@ -2,6 +2,7 @@
 <!-- Copyright (c) 2026 szillm -->
 <script>
   import SettingsExtra from '../components/SettingsExtra.svelte'
+  import SettingsMore from '../components/SettingsMore.svelte'
   import SourceLink from '../components/SourceLink.svelte'
   import Term from '../components/Term.svelte'
   import { t } from '../lib/i18n.js'
@@ -85,7 +86,7 @@
 <div class="page">
   <div class="page-head"><h1>{t('settings.title')}</h1></div>
   {#if p}
-    <section class="card block dry" class:on={p.dry_run}>
+    <section class="card settings-section dry" class:on={p.dry_run}>
       <label class="row big">
         <input type="checkbox" checked={p.dry_run} onchange={(e) => save({ dry_run: e.currentTarget.checked })} />
         <b><Term term="dry_run">{t('settings.dry_run')}</Term></b>
@@ -93,7 +94,7 @@
       <div class="muted">{t('settings.dry_run_hint')}</div>
     </section>
 
-    <section class="card block">
+    <section class="card settings-section">
       <h2>{t('settings.scan')}</h2>
       <label class="field">{t('settings.workers')}<input type="number" min="1" max="32" bind:value={p.workers} /></label>
       <label class="field">{t('settings.nice')}<input type="number" min="0" max="19" bind:value={p.nice} /></label>
@@ -109,13 +110,14 @@
       <div><button class="btn primary" onclick={() => save()}>{t('settings.save')}</button></div>
     </section>
 
-    <section class="card block" data-testid="settings-language">
+    <section class="card settings-section" data-testid="settings-language">
       <h2>{t('settings.language')}</h2>
       <div class="row-lang"><LangSwitch /><span class="small muted">{t('settings.language_hint')}</span></div>
     </section>
     <SettingsExtra />
+    <SettingsMore />
 
-    <section class="card block" data-testid="settings-events">
+    <section class="card settings-section" data-testid="settings-events">
       <h2>{t('settings.events_title')}</h2>
       <label class="field">{t('settings.events_gap')}
         <input type="number" min="0.5" max="72" step="0.5" value={p.events_gap_hours} data-testid="pref-events-gap"
@@ -129,7 +131,7 @@
       <div class="small muted">{t('settings.events_hint')}</div>
     </section>
 
-    <section class="card block" data-testid="settings-faces">
+    <section class="card settings-section" data-testid="settings-faces">
       <h2>{t('settings.faces_title')}</h2>
       <div class="small muted">{t('settings.faces_model')}</div>
       {#if faceStatus}
@@ -145,14 +147,14 @@
       <div class="small muted">{t('settings.faces_hint')}</div>
     </section>
 
-    <section class="card block" data-testid="settings-review">
+    <section class="card settings-section" data-testid="settings-review">
       <h2>{t('reset.settings_title')}</h2>
       <div class="muted small">{t('reviewed.marks_hint')}</div>
       <div class="row"><button class="btn" onclick={() => (resetOpen = true)} data-testid="settings-reset"><Icon name="undo" size={18} />{t('reset.button')}</button>
         <a href="#/reviewed">{t('nav.reviewed')}</a> · <a href="#/kept">{t('nav.kept')}</a></div>
     </section>
 
-    <section class="card block" data-testid="settings-thumbs">
+    <section class="card settings-section" data-testid="settings-thumbs">
       <h2>{t('thumbs.title')}</h2>
       <div class="muted small">{t('thumbs.hint')}</div>
       <div class="row"><button class="btn" onclick={rebuildThumbs} disabled={busy} data-testid="thumbs-start"><Icon name="refresh" size={18} />{t('thumbs.start')}</button></div>
@@ -160,7 +162,7 @@
       <JobBox kinds={['thumbs']} />
     </section>
 
-    <section class="card block" data-testid="models">
+    <section class="card settings-section" data-testid="models">
       <h2>{t('models.title')}</h2>
       <div class="small muted">{t('models.hint')}</div>
       {#each models || [] as m (m.key)}
@@ -176,7 +178,7 @@
       {/each}
     </section>
 
-    <section class="card block" data-testid="account">
+    <section class="card settings-section" data-testid="account">
       <h2>{t('account.title')}</h2>
       <div class="small muted">{t('account.user', { u: app.me?.user || '' })}</div>
       <form class="pwform" onsubmit={changePassword}>
@@ -189,7 +191,7 @@
       </form>
     </section>
 
-    <section class="card block">
+    <section class="card settings-section">
       <h2>{t('settings.info')}</h2>
       <div class="small">{t('settings.version_layout', { v: app.me?.version ?? '', layout: app.me?.layout ?? '' })}</div>
       <div class="small">{t('settings.libraries', { list: app.me?.libraries.map((l) => l.prefix || l.name).join(', ') })}</div>
@@ -198,7 +200,7 @@
       {#if p.first_write_ack}<div><button class="btn small" onclick={() => save({ first_write_ack: false })}>{t('settings.ack_reset')}</button></div>{/if}
     </section>
 
-    <section class="card block" data-testid="about">
+    <section class="card settings-section" data-testid="about">
       <h2>{t('about.title')}</h2>
       <div class="small">{t('about.text')} <SourceLink /></div>
       <div class="small">{t('about.license', { l: 'AGPL-3.0-or-later' })}{#if app.sourceUrl.includes('/tree/')} · <a href={app.sourceUrl.replace('/tree/', '/blob/') + '/THIRD_PARTY_NOTICES.md'} target="_blank" rel="noopener noreferrer" data-testid="notices-link">{t('about.notices')}</a>{/if}</div>
@@ -212,7 +214,6 @@
 <style>
   .backend { align-items: flex-start; gap: 10px; }
   .backend input { margin-top: 3px; }
-  .block { margin-bottom: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 760px; }
   .field { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
   .field input { width: 120px; }
   .model { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); }

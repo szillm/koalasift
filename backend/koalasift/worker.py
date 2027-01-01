@@ -119,6 +119,13 @@ class Job:
         with tx(self.con):
             self.con.execute(f"UPDATE jobs SET {cols} WHERE id=?", (*fields.values(), self.id))
         self._last_update = now
+        if now - getattr(self, "_mqtt_at", 0) > 60:
+            self._mqtt_at = now
+            try:
+                from . import mqtt
+                mqtt.heartbeat(self.con)
+            except Exception:
+                log.debug("MQTT heartbeat", exc_info=True)
 
     def control(self) -> str | None:
         r = self.con.execute("SELECT control FROM jobs WHERE id=?", (self.id,)).fetchone()
@@ -398,16 +405,18 @@ def run_scan(job: Job) -> None:
     }
     todo: list[tuple[str, int]] = []
     recheck: list[tuple[str, int, bool]] = []
+    new_ids: list[int] = []
     with tx(con):
         for path, size, mtime, comp in found:
             r = existing.get(path)
             if r is None:
                 ext = os.path.splitext(path)[1].lower()
-                con.execute(
+                cur = con.execute(
                     "INSERT INTO files(path, folder, name, ext, size, mtime, companion, status, media, added_at) "
                     "VALUES(?,?,?,?,?,?,?, 'present', ?, ?)",
                     (path, posixpath.dirname(path), posixpath.basename(path),
                      ext, size, mtime, comp, "video" if ext in VIDEO_EXTS else "image", time.time()))
+                new_ids.append(cur.lastrowid)
                 todo.append((path, size))
             else:
                 changed = r["size"] != size or abs(r["mtime"] - mtime) > 1e-3
@@ -424,10 +433,12 @@ def run_scan(job: Job) -> None:
                         todo.append((path, size))
                     elif (r["analysis_ver"] or 0) < imaging.integrity.ANALYSIS_VER:
                         recheck.append((path, size, bool(r["make"] or r["model"])))
-        # files that vanished from scanned folders
-        for path, r in existing.items():
-            if r["folder"] in seen_folders and path not in seen_paths and r["status"] == "present":
-                con.execute("UPDATE files SET status='missing' WHERE id=?", (r["id"],))
+        # files that vanished: from scanned folders, and from folders that are gone completely
+        # (checked on disk, reconcile.vanished)
+        from . import reconcile
+        gone = reconcile.vanished(existing, seen_paths, seen_folders)
+        for fid in gone:
+            con.execute("UPDATE files SET status='missing' WHERE id=?", (fid,))
     recompute_scope(con)
 
     total_bytes = sum(s for _, s in todo)
@@ -439,6 +450,10 @@ def run_scan(job: Job) -> None:
         _analyze_all(job, todo, prefs)
     job.update(force=True)
     analysed = con.execute("SELECT done, errors FROM jobs WHERE id=?", (job.id,)).fetchone()
+    # moved outside KoalaSift: same content at a new path takes over the old entry
+    moved = reconcile.relink_moved(con, new_ids)
+    if moved:
+        recompute_scope(con)
     if recheck:
         job.update(force=True, phase=M("worker.phase_recheck"), total=len(recheck),
                    done=0, bytes_total=sum(s for _, s, _ in recheck), bytes_done=0, errors=0,
@@ -457,7 +472,10 @@ def run_scan(job: Job) -> None:
                bytes_total=total_bytes, bytes_done=total_bytes,
                message=M("worker.scan_done", n=len(todo))
                + (M("worker.scan_rechecked", n=len(recheck)) if recheck else "")
+               + (M("worker.scan_moved", n=moved) if moved else "")
+               + (M("worker.scan_gone", n=len(gone)) if gone else "")
                + col.summary())
+    job.result = {"new": len(todo), "moved": moved, "gone": len(gone)}
 
 
 def _analyze_all(job: Job, todo: list[tuple[str, int]], prefs: dict,
@@ -853,8 +871,16 @@ def run_classify(job: Job) -> None:
         el = max(0.001, time.time() - t0)
         if done >= 20:
             set_prefs({"ai_rate": round(done / el, 2)}, con)
+    ocr = 0
+    try:                                       # sensitive pictures: text check of the CLIP candidates
+        from . import sensitive
+        ocr = sensitive.run_ocr(con, job)
+    except (Cancelled, Shutdown):
+        raise
+    except Exception:
+        log.exception("text check of sensitive pictures failed")
     job.update(force=True, phase=M("worker.phase_done"), total=len(todo), done=done, errors=errors,
-               message=M("worker.classify_done", n=done))
+               message=M("worker.classify_done", n=done) + (M("worker.sensitive_checked", n=ocr) if ocr else ""))
 
 
 def run_thumbs(job: Job) -> None:
@@ -905,6 +931,31 @@ def run_events(job: Job) -> None:
     events.build(job.con, job)
 
 
+def _after_scan(job: Job) -> None:
+    """After a finished scan: MQTT event (if set up) and missing CLIP embeddings for the content
+    search (only when the model was downloaded; queued as a normal job, nothing else starts)."""
+    con = job.con
+    res = getattr(job, "result", None) or {}
+    try:
+        from . import mqtt
+        row = con.execute("SELECT params FROM jobs WHERE id=?", (job.id,)).fetchone()
+        mqtt.scan_event(con, {"params": row["params"] if row else None}, res.get("new", 0), res.get("moved", 0), res.get("gone", 0))
+    except Exception:
+        log.exception("MQTT event failed")
+    try:
+        from . import classify
+        from . import sensitive
+        if get_prefs(con).get("search_auto_embed") and classify.models_present() and (
+                classify.todo(con) or (sensitive.tesseract_present() and sensitive.ocr_todo(con))):
+            with tx(con):
+                if not con.execute("SELECT 1 FROM jobs WHERE status IN ('queued','running','paused') LIMIT 1").fetchone():
+                    now = time.time()
+                    con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES('classify', 'queued', ?, ?, ?)",
+                                (json.dumps({"after_scan": True}), now, now))
+    except Exception:
+        log.exception("queueing the embeddings failed")
+
+
 RUNNERS = {"geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
            "clipmodels": run_clipmodels, "classify": run_classify}
 
@@ -922,7 +973,12 @@ def main() -> None:
     open_perms()
     log.info("worker ready, waiting for jobs (only the scheduled scan runs by itself, if switched on)")
     next_check = 0.0
+    started = time.time()
+    from . import selfbackup
     while True:
+        if selfbackup.restart_requested(started):
+            log.info("restart requested (restore of a backup): stopping")
+            return
         try:
             row = con.execute("SELECT * FROM jobs WHERE status='queued' ORDER BY id LIMIT 1").fetchone()
             if not row:
@@ -933,6 +989,15 @@ def main() -> None:
                         maybe_queue(con)
                     except Exception:
                         log.exception("scheduled scan check failed")
+                    try:                               # nightly backup of KoalaSift's own data
+                        selfbackup.maybe_run(con)
+                    except Exception:
+                        log.exception("nightly backup failed")
+                    try:                               # MQTT status (only when switched on; sends only on changes)
+                        from . import mqtt
+                        mqtt.publish(con)
+                    except Exception:
+                        log.exception("MQTT status failed")
                     try:                               # statistics: own container numbers, daily snapshot
                         from . import stats
                         stats.heartbeat(con, "worker")
@@ -953,6 +1018,8 @@ def main() -> None:
             finally:
                 open_perms()             # caches created by libraries during the job stay deletable
             job.update(force=True, status="done", finished_at=time.time())
+            if job.kind == "scan":
+                _after_scan(job)
         except Cancelled:
             job.update(force=True, status="cancelled", finished_at=time.time(),
                        message=M("worker.cancelled"))

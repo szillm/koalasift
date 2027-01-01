@@ -46,7 +46,7 @@ def corrupt(path):
 def wait_kind(kind, timeout=1800):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        j = req("GET", "/api/jobs/current")["job"]
+        j = req("GET", f"/api/jobs/current?kind={kind}")["job"]
         if j and j["kind"] == kind and j["status"] in ("done", "cancelled", "error", "interrupted"):
             return j
         time.sleep(1)

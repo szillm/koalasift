@@ -28,6 +28,7 @@
     ] },
     { title: 'nav.section_sort', items: [
       { id: 'events', icon: 'calendar' },
+      { id: 'map', icon: 'map' },
       { id: 'albums', icon: 'album' },
       { id: 'structure', icon: 'tree' },
       { id: 'library', icon: 'album' },
@@ -36,8 +37,10 @@
   const tools = [
     { id: 'dates', icon: 'clock' },
     { id: 'stats', icon: 'bars' },
+    { id: 'diagnose', icon: 'pulse' },
     { id: 'log', icon: 'log' },
     { id: 'settings', icon: 'settings' },
+    { id: 'help', icon: 'help' },
   ]
   const active = $derived(route.page === 'folder' ? 'folders' : route.page === 'person' ? 'people' : route.page)
   const job = $derived(app.job)
@@ -56,7 +59,7 @@
   })
   $effect(() => { if (app.authed && app.me?.update_check === 'on') api.get('/api/updates').then((r) => (update = r)).catch(() => {}) })
   // planned areas ("Coming soon"), hidden with the setting show_soon
-  const soon = [{ id: 'map', icon: 'map' }, { id: 'immich', icon: 'cloud' }, { id: 'icloud', icon: 'cloud' }]
+  const soon = [{ id: 'immich', icon: 'cloud' }, { id: 'icloud', icon: 'cloud' }]
 </script>
 
 <aside class="sidebar">

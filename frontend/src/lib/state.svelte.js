@@ -15,6 +15,8 @@ export const app = $state({
   dialog: null, // { kind: 'ack' | 'dry' | 'confirm', ... , resolve }
   dataVersion: 0, // bump to make pages reload after actions
   binsVersion: 0, // bump after basket changes (sidebar counter)
+  tour: false, // first-start tour shown
+  shortcuts: false, // "?" overview of the keyboard shortcuts
 })
 
 // Toasts: small notes in the lower right corner (in the big views: one line in the header).

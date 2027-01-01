@@ -122,7 +122,13 @@ def run(page):
             break
         page.wait_for_timeout(200)
     check("new album from the picker with the picture", al and al["n"] == 1, str(al))
-    check("toast confirms", "UI Schnell" in page.locator('[data-testid="toast-inline"]').inner_text())
+    try:                                # another short message may still be on screen first
+        page.wait_for_function("() => [...document.querySelectorAll('[data-testid=toast-inline]')].some(t => t.innerText.includes('UI Schnell'))",
+                               timeout=5000)
+        toast_ok = True
+    except Exception:
+        toast_ok = False
+    check("toast confirms", toast_ok, page.locator('[data-testid="toast-inline"]').first.inner_text()[:200])
     page.locator('[data-testid="toast-inline"] button.lnk', has_text="Rückgängig").click()
     page.wait_for_timeout(600)
     al = next((a for a in api(page, "/api/albums")["items"] if a["name"] == "UI Schnell"), None)

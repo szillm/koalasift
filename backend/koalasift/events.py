@@ -383,6 +383,7 @@ def suggest(con, reps, events, member_of, confirmed, rejected, embs, persons_of)
             continue
         signals: dict[int, list[tuple[float, list]]] = defaultdict(list)
         when, has_time = name_date(f["name"])
+        hit: list[int] = []
         if when:
             hit = [i for i, (a, b) in enumerate(days) if a <= when.date() <= b]
             for i in hit:
@@ -416,6 +417,10 @@ def suggest(con, reps, events, member_of, confirmed, rejected, embs, persons_of)
         res = []
         for i, sig in signals.items():
             if (sha, i) in rejected:
+                continue
+            # a date in the file name that points to another day contradicts a mere look-alike
+            # (CLIP similarity / persons); only a near-identical copy still counts then
+            if when and i not in hit and not any(w[0] == "events.why_copy" for _c, w in sig):
                 continue
             p = 1.0
             for c, _w in sig:

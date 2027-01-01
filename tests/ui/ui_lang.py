@@ -18,7 +18,8 @@ import ui_test as U
 
 check = U.check
 PAGES = ["overview", "folders", "broken", "dupes", "people", "suggestions", "review", "basket",
-         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "library", "inbox", "stats", "dates", "swipe"]
+         "cleanup", "kept", "reviewed", "log", "settings", "events", "albums", "structure", "library", "inbox", "stats", "dates", "swipe",
+         "search?q=strand", "suggestions?cat=sensitive", "map", "diagnose", "help"]
 # words that only occur in German interface text (checked as whole words, case-sensitive)
 GERMAN = ["Übersicht", "Ordner", "Bilder", "Einstellungen", "Dubletten", "Sammelkorb", "Behalten",
           "Gesichtet", "Durchklicken", "Aufräumen", "Probelauf", "Quelle", "Quellen", "Rückgängig",
@@ -118,7 +119,8 @@ def main():
                      "review_state", "suggest", "auth", "faces", "classify", "catalog", "bins", "occ", "sources", "videos", "video",
                      "events", "albums", "structure", "organize", "geo",
                      "library", "workmode", "export", "media", "naming", "sidebar", "organize",
-                     "inbox", "stats", "updates", "autoscan", "backup", "dates", "sugg", "exportopts", "swipe", "webdav"}
+                     "inbox", "stats", "updates", "autoscan", "backup", "dates", "sugg", "exportopts", "swipe", "webdav",
+                     "search", "sensitive", "mqtt", "map", "diag", "privacy", "tour", "help", "selfbackup", "reconcile", "orphans"}
         key_rx = re.compile(r"\b(" + "|".join(sorted(prefixes)) + r")\.[a-z][a-z0-9_]*(\.[a-z0-9_]+)*\b")
         tokens = data_tokens(page)
         german_rx = re.compile(r"(?<![\wÄÖÜäöüß])(" + "|".join(map(re.escape, GERMAN)) + r")(?![\wÄÖÜäöüß])")
@@ -132,6 +134,9 @@ def main():
         extra = [f"albums?id={albums[0]['id'] if albums else tmp_album}"]
         for a in albums:
             tokens.append(a["name"])
+        # host names and file names shown as data (privacy list, backup hint), not interface keys
+        tokens += ["compose.split.backup.yaml", "compose.backup.yaml", "api.github.com", "tile.openstreetmap.org",
+                   "huggingface.co", "github.com", "download.geonames.org"]
         tokens.sort(key=len, reverse=True)
         for name in PAGES + extra:
             page.goto(U.URL + f"/#/{name}")

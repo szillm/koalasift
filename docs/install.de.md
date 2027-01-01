@@ -357,6 +357,8 @@ Gesetzt per `-e` (`docker run`) oder in der `.env` (Compose). Einstellungen wie 
 | `KS_MEM` | `4g` | Speichergrenze (`compose.yaml`) |
 | `KS_APP_MEM`, `KS_APP_CPUS`, `KS_WORKER_MEM`, `KS_WORKER_CPUS` | `1g`, `1`, `3g`, `4` | Grenzen in `compose.split.yaml` |
 | `KS_MNT_HOST_PATH`, `KS_MEDIA_HOST_PATH` | `/mnt`, `/media` | Ordner auf dem Rechner für `compose.drives.yaml` |
+| `KS_BACKUP_HOST_PATH` | – | Host-Ordner für die eigene Sicherung von KoalaSift (`compose.backup.yaml`, eingebunden als `/backups`) |
+| `KS_BACKUP_DIR` | – (`data/backups`) | Sicherungsordner im Container; setzt `compose.backup.yaml` |
 | `COMPOSE_PROJECT_NAME` | Ordnername | Name der Instanz |
 | `COMPOSE_FILE` | `compose.yaml` | Welche Compose-Dateien kombiniert werden |
 | `KS_ENV_FILE` | `.env` | Andere env-Datei (mehrere Instanzen in einem Ordner) |
@@ -405,6 +407,31 @@ Dein Datenordner bleibt; Index und Entscheidungen bleiben erhalten. Neue Version
 | `data/cache`, `data/logs` | Zwischenspeicher, Logs | nein |
 
 Die Sicherung vertraulich behandeln: `data/state` enthält den Passwort-Hash und den Sitzungsschlüssel.
+
+### Eigene nächtliche Sicherung von KoalaSift
+
+Jede Nacht um 03:15 (Diagnose → *Sicherung der KoalaSift-Daten*; standardmäßig an, Uhrzeit einstellbar) schreibt KoalaSift `koalasift-backup-JJJJMMTT-HHMMSS.tar.gz` mit beiden Datenbanken (Online-Sicherung von SQLite, konsistent bei laufender App), den Einstellungen und dem Journal. Nicht enthalten: Vorschaubilder, Caches, Modelle und der Schlüssel `data/state/secret.key` – gespeicherte Passwörter bleiben im Archiv verschlüsselt und sind nur mit diesem Schlüssel wieder lesbar. Aufbewahrung: 7 tägliche + 4 wöchentliche; manuelle sowie `pre-restore`/`pre-reset`-Sicherungen: die letzten 5. Gelöscht werden nur Dateien mit genau diesem Namensmuster.
+
+Zielordner, in dieser Reihenfolge: die Einstellung in der Diagnose, `KS_BACKUP_DIR`, `data/backups`. Der Standard liegt im Datenordner; besser auf einen Ordner zeigen, der selbst gesichert wird (NAS-Freigabe, zweite Platte), mit der optionalen Compose-Datei:
+
+```bash
+# .env
+COMPOSE_FILE=compose.yaml:compose.backup.yaml      # Split: compose.split.yaml:compose.split.backup.yaml
+KS_BACKUP_HOST_PATH=/srv/backups/koalasift          # vorher anlegen, beschreibbar für PUID/PGID
+```
+
+**Wiederherstellen** in der Diagnose: Sicherung wählen, Vorschau prüfen (Datum, Einträge, Alben, Personen), Bestätigungswort eingeben. Der aktuelle Stand wird zuerst als `…-pre-restore.tar.gz` gesichert, dann werden die Datenbanken ersetzt und App und Worker starten neu. Journal-Dateien werden nur ergänzt, nie gekürzt. Auf der Kommandozeile:
+
+```bash
+docker compose exec koalasift python -m koalasift.selfbackup list
+docker compose exec koalasift python -m koalasift.selfbackup create
+docker compose exec koalasift python -m koalasift.selfbackup restore <datei> --yes
+docker compose restart
+```
+
+## MQTT, Karte und Verbindungen nach außen
+
+KoalaSift verbindet sich mit keinem anderen Rechner, solange du es nicht einschaltest. Die Seite *So funktioniert's → Datenschutz* listet alle Verbindungen mit Zustand: Versionshinweis (GitHub, täglich, beim ersten Start abgefragt), Karte (Kacheln von OpenStreetMap oder eigenem Kachelserver, vom KoalaSift-Server geladen; aus, bis du den Hinweis bestätigst), WebDAV-Quellen und -Exportziele, MQTT (standardmäßig aus), die API eines Sicherungsdienstes (optional) und Modell-Downloads (nur per Knopf). MQTT braucht einen vom Container erreichbaren Broker (Host, Port, optional TLS); Sensoren für Home Assistant und eine Beispiel-Automation stehen in der README.
 
 ## Passwort zurücksetzen
 

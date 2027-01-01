@@ -36,6 +36,12 @@
   import Stats from './pages/Stats.svelte'
   import Dates from './pages/Dates.svelte'
   import Swipe from './pages/Swipe.svelte'
+  import Search from './pages/Search.svelte'
+  import MapPage from './pages/Map.svelte'
+  import Diagnose from './pages/Diagnose.svelte'
+  import Help from './pages/Help.svelte'
+  import Tour from './components/Tour.svelte'
+  import Shortcuts from './components/Shortcuts.svelte'
   import { preferSwipe } from './lib/mobile.js'
   import { go } from './lib/router.svelte.js'
   import Wizard from './components/Wizard.svelte'
@@ -45,6 +51,7 @@
     cleanup: Cleanup, log: Log, settings: Settings,
     people: People, person: Person, suggestions: Suggestions, review: Review, basket: Basket, kept: Kept, reviewed: Reviewed,
     events: Events, albums: Albums, structure: Structure, library: Library, inbox: Inbox, stats: Stats, dates: Dates, swipe: Swipe,
+    search: Search, map: MapPage, diagnose: Diagnose, help: Help,
   }
   const Page = $derived(pages[route.page] || Overview)
   // setup assistant: after the first login, as long as there is no source and it was not skipped
@@ -99,6 +106,23 @@
     }
   })
 
+  // first-start tour (once, not on phones and not while the setup assistant is open)
+  let tourChecked = false
+  $effect(() => {
+    if (app.authed && app.me && !tourChecked && !showWizard) {
+      tourChecked = true
+      if (!app.me.tour_done && !preferSwipe() && route.page !== 'swipe') app.tour = true
+    }
+  })
+  // "?" = keyboard shortcuts of this page (not while typing)
+  function helpKey(e) {
+    if (e.key !== '?' || e.ctrlKey || e.metaKey || e.altKey) return
+    if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return
+    if (!app.authed) return
+    e.preventDefault()
+    app.shortcuts = !app.shortcuts
+  }
+
   onMount(() => {
     loadMe()
     let timer
@@ -144,6 +168,9 @@
     </div>
   </div>
 {/if}
+<svelte:window onkeydown={helpKey} />
+{#if app.authed && app.tour}<Tour />{/if}
+{#if app.authed && app.shortcuts}<Shortcuts />{/if}
 <Toasts />
 <Dialogs />
 

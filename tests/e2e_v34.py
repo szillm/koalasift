@@ -21,7 +21,7 @@ REG = f"{U}/Regression/Heil"
 def wait_job(kind, timeout=3600):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        j = req("GET", "/api/jobs/current")["job"]
+        j = req("GET", f"/api/jobs/current?kind={kind}")["job"]
         if j and j["kind"] == kind and j["status"] not in ("queued", "running", "paused"):
             return j
         time.sleep(2)

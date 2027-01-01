@@ -25,6 +25,11 @@ KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS
 - [Nextcloud](#nextcloud)
 - [Videos](#videos)
 - [Einsortieren](#einsortieren)
+- [Inhaltssuche](#inhaltssuche)
+- [Sensible Bilder](#sensible-bilder)
+- [Karte](#karte)
+- [Home Assistant (MQTT)](#home-assistant-mqtt)
+- [Hilfe, Diagnose und Datenschutz](#hilfe-diagnose-und-datenschutz)
 - [Optionale KI-Funktionen](#optionale-ki-funktionen)
 - [Sicherheit](#sicherheit)
 - [Update, Sicherung, Deinstallation](#update-sicherung-deinstallation)
@@ -44,6 +49,7 @@ Ausführliche Anleitung (NAS, Docker Desktop, Laufwerke, Reverse Proxy, alle Ein
 - **Durchklicken:** Bild für Bild mit der Tastatur (`K` = **Bleibt**, `Entf` = **Wird entfernt**). Ein Filmstreifen fasst **Serien** zusammen (kurz nacheinander aufgenommen): „Bestes behalten, Rest entfernen“.
 - **Videos:** eigene Seite mit Filtern (sehr kurz, Bildschirmaufnahmen, WhatsApp-Clips, Dubletten); Abspielen im Browser, behalten oder aussortieren wie Fotos. Siehe [Videos](#videos).
 - **Einsortieren:** Ereignisse aus Datum und GPS, Vorschläge für Bilder ohne Datum, virtuelle Alben und eine Ordnerstruktur nach Vorlage, mit Vorschau und Rückgängig. Siehe [Einsortieren](#einsortieren).
+- **Suche, Karte, Home Assistant:** Inhaltssuche (*Strand*, *Hund im Schnee*), sensible Bilder (Ausweise, Bankkarten, Dokumente) als Vorschläge, eine optionale Karte, MQTT-Sensoren für Home Assistant, eine Diagnose-Seite und eine nächtliche Sicherung der eigenen Daten. Siehe [Inhaltssuche](#inhaltssuche) und die folgenden Abschnitte.
 - **Sammelkorb:** Alle Entscheidungen werden erst gesammelt und nur auf Knopfdruck ausgeführt.
 - Seite **Aufräumen:** alles im Aufräum-Ordner mit Herkunft, Grund, Zeit und Größe; **Wiederherstellen** oder **Endgültig löschen** (doppelte Bestätigung).
 - **Sicherheit:** **Probelauf** als Standard, **Rückgängig** pro Aktion und Stapel, **Protokoll** (JSON/CSV), Hinweis auf ein Backup vor der ersten echten Änderung, Verschieben erhält Eigentümer, Rechte und Änderungszeit. Live Photos: Die passende `.MOV`/`.MP4` wandert immer mit.
@@ -207,16 +213,64 @@ Der zweite Teil des Ablaufs, nach dem Aufräumen: **Ereignisse**, **Alben** und 
 
 **Ortsnamen** (optional): Für Orte die GeoNames-Städteliste *cities15000* (ca. 3 MB, CC BY 4.0) mit dem Knopf auf der Seite Ereignisse laden. Sie liegt in `/data/models/geonames` und lässt sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Ohne sie haben Ereignisse keine Ortsnamen; alles andere funktioniert.
 
+## Inhaltssuche
+
+Das Suchfeld oben sucht nach dem **Inhalt** von Bildern und Videos: *Strand*, *Hund im Schnee*, *Geburtstagskuchen* – auf Deutsch oder Englisch (eine eingebaute Wortliste übersetzt für das Modell). Die Treffer sind nach Ähnlichkeit sortiert, lassen sich filtern (Fotos/Videos, Jahr, Quelle, nur übernommene) und in Alben ziehen. Dafür wird das optionale CLIP-Modell genutzt (siehe [Optionale KI-Funktionen](#optionale-ki-funktionen)); die Bildwerte berechnet der Worker nach jedem Scan, die Suche selbst läuft auf deinem Server. Nach **Dateinamen** sucht man von derselben Seite aus mit **Stattdessen nach Dateinamen suchen**.
+
+## Sensible Bilder
+
+Eine Kategorie unter **Vorschläge**: Fotos von **Ausweisen und Pässen**, **Bank- und Kreditkarten**, **Briefen, Rechnungen und Dokumenten**, **Rezepten** sowie **Bildschirmfotos mit Passwörtern oder Codes**. CLIP findet Kandidaten; das Image enthält **Tesseract-OCR**, das sie auf Stichwörter und geprüfte Nummern untersucht (IBAN-Prüfziffer, Kartennummern mit gültiger Prüfziffer, maschinenlesbare Zone von Pässen). Stufen **sicher** und **verdächtig**, Schwellwerte einstellbar. Der erkannte **Text wird nie gespeichert, protokolliert oder angezeigt** – nur die Kategorie und die Zahl der Treffer.
+
+Aktionen: **In geschützten Ordner verschieben** (Ordner frei wählbar; nur in Quellen im Modus *Aufräumen*, mit Journal und Rückgängig; der Probelauf zeigt nur den Plan), **Als sensibel markieren** (in *Bewahren & Sortieren*-Quellen die einzige Aktion), **Ist nicht sensibel**. Markierte Bilder bleiben beim Album-Export und in der Auswahl-Bibliothek außen vor, solange du es nicht erlaubst; die Export-Vorschau nennt die Anzahl.
+
+## Karte
+
+**Standardmäßig aus.** Beim ersten Einschalten erscheint dieser Hinweis: *„Die Kartenbilder werden aus dem Internet geladen (Anbieter: …). Dabei werden deine IP-Adresse und der angezeigte Kartenausschnitt übertragen. Deine Fotos und ihre Standorte verlassen den Server nicht.“* Die Karte ist erst nach deiner Bestätigung aktiv und jederzeit abschaltbar.
+
+- Kartenbilder kommen von **OpenStreetMap** (nach dessen Nutzungsregeln: eigener User-Agent, mindestens 7 Tage zwischengespeichert in `data/cache/tiles`, Grenze 200 MB) oder von einer **eigenen Kachel-Adresse** (`https://…/{z}/{x}/{y}.png`). Der KoalaSift-Server lädt sie – der Anbieter sieht den Server, nicht deinen Browser –, und ein Punkt in der Kartenecke leuchtet, solange Kartendaten aus dem Internet geladen werden.
+- Leaflet ist Teil von KoalaSift (kein Skript von außen). Positionen werden gebündelt; ein Klick zeigt Bild und Ort (offline mit der GeoNames-Städteliste). **Bereich auswählen** oder **Sichtbaren Ausschnitt wählen** öffnet die Bilder darin im Durchklick-Modus oder zieht sie in ein Album. Filter wie überall: Fotos/Videos, Jahr, Quelle, nur übernommene.
+
+## Home Assistant (MQTT)
+
+Optional, **standardmäßig aus** (Einstellungen → MQTT / Home Assistant): Broker, Port, Benutzer, Passwort (verschlüsselt gespeichert), Topic-Präfix (Standard `koalasift`), TLS, **Verbindung testen**. Mit Home-Assistant-Discovery erscheint KoalaSift als Gerät mit den Sensoren (englische Namen) *New in inbox*, *To review*, *Last scan*, *Last scan result*, *Scan running*, *Installed version*, *Available version*, *Last backup* und *Last KoalaSift data backup*. Der Zustand wird bei Änderungen und mindestens alle 10 Minuten gesendet (`<präfix>/state`, retained); nach jedem Scan folgt ein Ereignis auf `<präfix>/event`. Bildinhalte, Dateinamen oder Pfade werden nie gesendet.
+
+Beispiel-Automation (Benachrichtigung nach dem nächtlichen Scan, wenn es Neues gibt):
+
+```yaml
+automation:
+  - alias: "KoalaSift: neue Bilder nach dem nächtlichen Scan"
+    triggers:
+      - trigger: mqtt
+        topic: koalasift/event
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.payload_json.kind == 'scan_done' and trigger.payload_json.new > 0 }}"
+    actions:
+      - action: notify.mobile_app_mein_handy
+        data:
+          title: "KoalaSift"
+          message: "{{ trigger.payload_json.new }} neue Bilder im Eingang"
+```
+
+## Hilfe, Diagnose und Datenschutz
+
+- **Tour beim ersten Start** (überspringbar; erneut unter **So funktioniert's**), **`?`** zeigt die Tastenkürzel der aktuellen Seite.
+- **So funktioniert's:** was KoalaSift macht, der Ablauf *Einlesen → Sichten → Sammelkorb → Ausführen*, was die Datenbank speichert und was nie passiert, Modi und Probelauf, Rückgängig und Journal, die lokalen Modelle sowie eine **Datenschutz-Liste aller Verbindungen zu anderen Rechnern** mit Schalter und Zustand (Versionshinweis, Karte, WebDAV, MQTT, Sicherungsdienst, Modell-Downloads per Knopf – sonst nichts, keine Telemetrie).
+- **Diagnose:** Lese-/Schreibrechte und freier Platz je Quelle und Ziel (mit PUID/PGID-Hinweis), Zustand von App und Worker, Modelle, Datenbankprüfung (`integrity_check`), Alter des letzten Scans und der letzten Sicherung, externe Verbindungen, **Diagnosetext kopieren** (anonym: keine Passwörter, Pfade oder Namen).
+- **Index-Pflege:** Außerhalb von KoalaSift verschobene Dateien (gleiche Prüfsumme, neuer Pfad) erkennt der nächste Scan – der Eintrag zieht samt Entscheidungen um, statt doppelt zu erscheinen; Einträge eines verschwundenen Ordners gelten nicht mehr als vorhanden. **Statistik → Index-Pflege** findet Einträge, deren Datei fehlt („Bereinigen“ markiert sie als fehlend, gelöscht wird nichts). **Einstellungen → Index zurücksetzen** leert den Index nach einer Sicherung; wählbar ist, was erhalten bleibt (Entscheidungen, Alben, Personen); Journal, Quellen und Einstellungen bleiben immer. Ein Scan startet nicht von selbst.
+
 ## Optionale KI-Funktionen
 
 Die Modelle sind **nicht** im Image enthalten. Sie werden bei der ersten Nutzung (Knopf auf der jeweiligen Seite) nach `/data/models` geladen und lassen sich unter **Einstellungen → Modelle & Speicher** wieder löschen. Alles andere funktioniert ohne sie.
 
 | Funktion | Modell | Größe | Lizenz |
 |---|---|---|---|
-| Vorschläge | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova | ca. 150 MB | MIT ([Model Card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
+| Vorschläge, Inhaltssuche, sensible Bilder | CLIP ViT-B/32 (OpenAI), quantisierter ONNX-Export von Xenova | ca. 150 MB | MIT ([Model Card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
 | Personen (Standard) | OpenCV Zoo YuNet + SFace (`face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx`) | ca. 39 MB | MIT / Apache-2.0 ([OpenCV Zoo](https://github.com/opencv/opencv_zoo)) |
 | Personen (Alternative) | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ca. 280 MB Download, ca. 180 MB auf der Platte | **Nur nicht-kommerzielle Forschungszwecke** |
 | Ortsnamen von Ereignissen | GeoNames *cities15000* (Städteliste, kein Modell) | ca. 3 MB Download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
+
+Die Textprüfung sensibler Bilder nutzt **Tesseract-OCR** (Apache-2.0, mit deutschen und englischen Sprachdaten), das im Image enthalten ist.
 
 Die gesamte Analyse läuft lokal auf der CPU; keine Bilder verlassen deinen Rechner.
 
@@ -242,6 +296,22 @@ docker compose pull && docker compose up -d
 ```
 
 **Sicherung:** `data/state` enthält Entscheidungen, Quellen, Anmeldung und das Aktionsprotokoll – bitte sichern. `index`, `thumbs`, `previews`, `models` und `cache` lassen sich neu erzeugen.
+
+**Eigene nächtliche Sicherung:** KoalaSift sichert seine eigenen Daten jede Nacht um **03:15** (vor dem automatischen Scan; standardmäßig an, Diagnose → Sicherung der KoalaSift-Daten): beide Datenbanken über die Online-Sicherung von SQLite, die Einstellungen und das Journal, als `koalasift-backup-<datum>-<zeit>.tar.gz`. Gespeicherte Passwörter bleiben darin verschlüsselt; der Schlüssel (`data/state/secret.key`) gehört nicht dazu – wer auf einem anderen Rechner wiederherstellen will, sichert ihn mit der normalen Datensicherung. Keine Vorschaubilder oder Caches. Aufbewahrt werden 7 tägliche und 4 wöchentliche Sicherungen; gelöscht werden nur eigene Dateien. Standardordner ist `data/backups` – besser auf einen Ordner zeigen lassen, der selbst gesichert wird, z. B. mit `compose.backup.yaml`:
+
+```bash
+# .env
+COMPOSE_FILE=compose.yaml:compose.backup.yaml      # Split-Aufbau: compose.split.yaml:compose.split.backup.yaml
+KS_BACKUP_HOST_PATH=/pfad/zu/backups/koalasift      # muss existieren und für PUID/PGID beschreibbar sein
+```
+
+**Wiederherstellen:** Diagnose → Sicherung wählen → Vorschau (Datum, Einträge, Alben, Personen) → Bestätigungswort eingeben → KoalaSift sichert zuerst den aktuellen Stand (`…-pre-restore`), stellt wieder her und startet neu. Auf der Kommandozeile (danach die Container neu starten):
+
+```bash
+docker compose exec koalasift python -m koalasift.selfbackup list
+docker compose exec koalasift python -m koalasift.selfbackup restore koalasift-backup-20270101-031500.tar.gz --yes
+docker compose restart
+```
 
 **Passwort vergessen:**
 

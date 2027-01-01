@@ -37,6 +37,7 @@
   let year = $state(saved.year ?? '')
   let event = $state(saved.event ?? '')
   let place = $state(saved.place ?? '')
+  let bbox = $state(route.params.bbox || '')          // map: pictures inside a drawn rectangle (not remembered)
   let scene = $state(saved.scene ?? '')
   let facets = $state({ years: [], events: [], places: [], scenes: [] })
   let folders = $state([])
@@ -70,6 +71,7 @@
     if (event) q.set('event', event)
     else if (place) q.set('place', place)
     if (scene && !event) q.set('scene', scene)
+    if (bbox) q.set('bbox', bbox)
     if (media.value !== 'all') q.set('media', media.value)
     return q.toString()
   })
@@ -262,6 +264,10 @@
       <button class="btn primary" onclick={() => go('basket')} data-testid="bins-open-check">{t('bins.check')}</button>
     </section>
   {/if}
+  {#if bbox}
+    <div class="card bboxchip" data-testid="review-bbox"><span>{t('review.bbox')}</span>
+      <button class="btn small" onclick={() => (bbox = '')} data-testid="review-bbox-clear">{t('map.clear')}</button></div>
+  {/if}
   <section class="card filters" data-testid="review-filters">
     <label class="field">{t('review.folder')}
       <input list="ks-review-folders" bind:value={folder} placeholder={t('review.all_folders')} data-testid="review-folder" />
@@ -400,6 +406,7 @@
 {/if}
 
 <style>
+  .bboxchip { display: flex; gap: 10px; align-items: center; padding: 8px 12px; margin-bottom: 8px; }
   .apick-wrap { position: fixed; inset: 0; z-index: 200; background: rgba(0, 0, 0, .45); display: grid; place-items: center; padding: 16px; }
   .apick { width: min(420px, 100%); display: flex; flex-direction: column; gap: 10px; padding: 18px; }
   .apick h3 { margin: 0; }

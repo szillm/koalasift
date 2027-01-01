@@ -40,6 +40,8 @@ The city list is downloaded only when the user presses the button on the **Event
 | ExifTool (`libimage-exiftool-perl`) | Artistic-1.0-Perl OR GPL-1.0-or-later |
 | OpenSSH client (`openssh-client`) | BSD-style |
 | FFmpeg (`ffmpeg`, Debian package; video metadata, frames and previews) | LGPL-2.1-or-later / GPL-2.0-or-later (Debian build) |
+| Tesseract OCR (`tesseract-ocr`, Leptonica; keyword check for sensitive pictures) | Apache-2.0 (Tesseract), BSD-2-Clause (Leptonica) |
+| Tesseract language data (`tesseract-ocr-deu`, `tesseract-ocr-eng`) | Apache-2.0 |
 
 ## Python packages (incl. dependencies)
 
@@ -92,7 +94,13 @@ Bundled into the web interface delivered to the browser:
 | @fontsource/inter | 5.3.2 | OFL-1.1 | https://github.com/fontsource/font-files |
 | devalue | 6.0.4 | MIT | https://github.com/sveltejs/devalue |
 | esm-env | 1.2.2 | MIT | https://github.com/benmccann/esm-env |
+| leaflet | 1.9.4 | BSD-2-Clause | https://github.com/Leaflet/Leaflet |
+| leaflet.markercluster | 1.5.3 | MIT | https://github.com/Leaflet/Leaflet.markercluster |
 | svelte | 5.63.0 | MIT | https://github.com/sveltejs/svelte |
+
+Leaflet is loaded only on the map page. Map tiles are not part of KoalaSift: with the default
+provider they come from OpenStreetMap (map data © OpenStreetMap contributors, ODbL), loaded through
+the KoalaSift server only after the map has been switched on.
 
 The Inter font (`@fontsource/inter`) is licensed under the SIL Open Font License 1.1. The icons in
 the interface are inline SVG paths in the style of Google's Material Icons (Apache-2.0).
