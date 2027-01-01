@@ -879,8 +879,26 @@ def run_classify(job: Job) -> None:
         raise
     except Exception:
         log.exception("text check of sensitive pictures failed")
+    try:                                       # phrasings for "best picture of a series" (quality.py)
+        from . import quality
+        with tx(con):
+            quality.ensure_text(con)
+    except (Cancelled, Shutdown):
+        raise
+    except Exception:
+        log.exception("quality phrasings failed")
+    tagged = 0
+    try:                                       # automatic tags from the word list (cheap: vectors are there)
+        from . import tags
+        job.update(force=True, phase=M("worker.phase_tags"))
+        tagged = tags.update(con, job)
+    except (Cancelled, Shutdown):
+        raise
+    except Exception:
+        log.exception("automatic tags failed")
     job.update(force=True, phase=M("worker.phase_done"), total=len(todo), done=done, errors=errors,
-               message=M("worker.classify_done", n=done) + (M("worker.sensitive_checked", n=ocr) if ocr else ""))
+               message=M("worker.classify_done", n=done) + (M("worker.sensitive_checked", n=ocr) if ocr else "")
+               + (M("worker.tags_done", n=tagged) if tagged else ""))
 
 
 def run_thumbs(job: Job) -> None:
@@ -956,7 +974,53 @@ def _after_scan(job: Job) -> None:
         log.exception("queueing the embeddings failed")
 
 
-RUNNERS = {"geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
+def run_learn(job: Job) -> None:
+    """Learning detection: train the small models per category from the user's decisions."""
+    from . import learn
+    learn.run(job.con, job)
+
+
+def run_tags(job: Job) -> None:
+    """Automatic tags: all pictures again after the word list changed, else the missing ones
+    (also queued once after an update, when the pictures already have their vectors)."""
+    from . import quality, tags
+    job.update(force=True, phase=M("worker.phase_tags"))
+    try:
+        with tx(job.con):
+            quality.ensure_text(job.con)
+    except (Cancelled, Shutdown):
+        raise
+    except Exception:
+        log.exception("quality phrasings failed")
+    n = tags.update(job.con, job)
+    job.update(force=True, phase=M("worker.phase_done"), message=M("worker.tags_all_done", n=n))
+
+
+def _maybe_queue_tags(con) -> None:
+    """Queue one "tags" job when CLIP vectors exist but tags are missing or from another word list."""
+    from . import classify, tags
+    if not classify.models_present():
+        return
+    missing = con.execute("SELECT 1 FROM ai_scan a WHERE a.emb IS NOT NULL AND NOT EXISTS "
+                          "(SELECT 1 FROM file_tags t WHERE t.sha=a.sha) LIMIT 1").fetchone()
+    if not missing and get_prefs(con).get("tags_sig") == tags.signature(con):
+        return
+    with tx(con):
+        if con.execute("SELECT 1 FROM jobs WHERE status IN ('queued','running','paused')").fetchone():
+            return
+        now = time.time()
+        con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES('tags','queued','{}',?,?)",
+                    (now, now))
+    log.info("automatic tags queued (pictures with vectors but without tags)")
+
+
+def run_videoframes(job: Job) -> None:
+    """Video search: CLIP vectors of single frames (videoframes.py), low priority, pausable."""
+    from . import videoframes
+    videoframes.run(job.con, job)
+
+
+RUNNERS = {"learn": run_learn, "tags": run_tags, "videoframes": run_videoframes, "geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
            "clipmodels": run_clipmodels, "classify": run_classify}
 
 
@@ -974,6 +1038,7 @@ def main() -> None:
     log.info("worker ready, waiting for jobs (only the scheduled scan runs by itself, if switched on)")
     next_check = 0.0
     started = time.time()
+    tags_checked = False
     from . import selfbackup
     while True:
         if selfbackup.restart_requested(started):
@@ -989,6 +1054,12 @@ def main() -> None:
                         maybe_queue(con)
                     except Exception:
                         log.exception("scheduled scan check failed")
+                    if not tags_checked:               # after an update: tags for pictures that already have vectors
+                        tags_checked = True
+                        try:
+                            _maybe_queue_tags(con)
+                        except Exception:
+                            log.exception("tags check failed")
                     try:                               # nightly backup of KoalaSift's own data
                         selfbackup.maybe_run(con)
                     except Exception:

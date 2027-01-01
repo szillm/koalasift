@@ -144,8 +144,8 @@
   <details class="card rule">
     <summary><b>{t('dupes.rule_title')}</b> <span class="muted small">{t('dupes.rule_hint')}</span></summary>
     <div class="row wrap" style="margin-top: 12px">
-      <label class="col">{t('dupes.rule_keep')}<input type="text" list="ks-folders" bind:value={ruleKeep} style="width: 340px" /></label>
-      <label class="col">{t('dupes.rule_remove')}<input type="text" list="ks-folders" bind:value={ruleRemove} style="width: 340px" /></label>
+      <label class="col">{t('dupes.rule_keep')}<input type="text" list="ks-folders" bind:value={ruleKeep} style="width: min(340px, 100%)" /></label>
+      <label class="col">{t('dupes.rule_remove')}<input type="text" list="ks-folders" bind:value={ruleRemove} style="width: min(340px, 100%)" /></label>
       <button class="btn" onclick={previewRule} disabled={!ruleKeep || !ruleRemove}>{t('dupes.rule_preview')}</button>
     </div>
     {#if !ruleKeep || !ruleRemove}<div class="small muted">ⓘ {t('why.rule_folders')}</div>{/if}
@@ -204,7 +204,9 @@
                 <img src={thumbUrl(f)} alt="" loading="lazy" />
                 {#if f.integrity !== 'ok'}<span class="badge neutral corner">{t('integrity.' + f.integrity)}</span>{/if}
                 {#if f.media === 'video'}<span class="vbadge" data-testid="dupe-video"><Icon name="video" size={13} />{clock(f.duration)}</span>{/if}
+                {#if g.best === f.id}<span class="bestb" title={g.best_reasons?.join(', ')} data-testid="dupe-best">★ {t('quality.best')}</span>{/if}
               </button>
+              {#if g.best === f.id && g.best_reasons?.length}<div class="small muted bestwhy" data-testid="dupe-best-why">{g.best_reasons.join(', ')}</div>{/if}
               <div class="state">
                 {#if g.protected?.includes(f.id)}
                   <span class="pill on kept" title={t('dupes.kept_hint')} data-testid="dupe-kept"><Icon name="shield" size={14} />{t('dupes.kept_marker')}</span>
@@ -249,6 +251,8 @@
 {/if}
 
 <style>
+  .bestb { position: absolute; left: 6px; top: 6px; background: rgba(245, 197, 66, .95); color: #222; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+  .bestwhy { text-align: center; }
   .filters { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-bottom: 12px; padding: 12px 16px; }
   .rule { margin-bottom: 16px; padding: 12px 16px; }
   .rule summary { cursor: pointer; }
@@ -258,7 +262,7 @@
   .summary { margin: 8px 0 12px; }
   .group { margin-bottom: 14px; padding: 14px; }
   .ghead { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); gap: 12px; }
   .it { display: flex; flex-direction: column; gap: 5px; padding: 8px; border-radius: var(--radius); border: 2px solid transparent; background: var(--bg-2); min-width: 0; }
   .it.keep { border-color: var(--green); }
   .it.rm { border-color: var(--red); opacity: .8; }

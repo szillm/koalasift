@@ -5,10 +5,11 @@
   // pictures (German words are translated on the server). Sorted by similarity, with the usual
   // filters; tiles can be dragged into albums. File names: link to the file name search.
   import { SvelteSet } from 'svelte/reactivity'
-  import { t } from '../lib/i18n.js'
+  import { t, getLocale } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, toast } from '../lib/state.svelte.js'
-  import { num } from '../lib/format.js'
+  import { clock, num } from '../lib/format.js'
+  import JobBox from '../components/JobBox.svelte'
   import { go, route } from '../lib/router.svelte.js'
   import { dragIds } from '../lib/albums.svelte.js'
   import { media } from '../lib/media.svelte.js'
@@ -16,6 +17,7 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import AlbumPanel from '../components/AlbumPanel.svelte'
+  import Sheet from '../components/Sheet.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
 
   let q = $state(route.params.q || '')
@@ -48,10 +50,17 @@
     try { await api.post('/api/search/embed', {}); toast(t('search.embed_started'), { kind: 'success' }) } catch (e) { toast(e.message, { kind: 'error' }) }
   }
   const libs = $derived(app.me?.libraries || [])
+  // video search: frame vectors are computed on request (job "videoframes", pausable)
+  let vf = $state(null)
+  $effect(() => { app.dataVersion; api.get('/api/videoframes/status').then((r) => (vf = r)).catch(() => {}) })
+  async function videoFrames() {
+    try { await api.post('/api/videoframes/start', {}); toast(t('search.videos_started'), { kind: 'success' }) } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
 </script>
 
 {#snippet badge(it)}
   <span class="score" data-testid="search-score">{Math.round(it.score * 100)}</span>
+  {#if it.at != null}<span class="at" data-testid="search-at" title={t('search.video_at', { t: clock(it.at) })}>▶ {clock(it.at)}</span>{/if}
 {/snippet}
 
 <div class="page" data-testid="search-page">
@@ -84,6 +93,15 @@
     <div class="card info" data-testid="search-missing">{t('search.missing', { n: num(data.missing) })}
       <button class="btn small" onclick={embed} data-testid="search-embed">{t('search.embed')}</button></div>
   {/if}
+  {#if vf?.models && vf.todo}
+    <div class="card info small" data-testid="search-videos">{t('search.videos_todo', { n: num(vf.todo) })}
+      <label class="small">{t('search.videos_step')}
+        <select value={String(vf.step ?? 3)} onchange={(e) => api.put('/api/prefs', { video_frame_step: Number(e.currentTarget.value) }).catch(() => {})}
+          data-testid="search-videos-step">{#each ['2', '3', '5'] as s}<option value={s}>{s} s</option>{/each}</select></label>
+      <button class="btn small" onclick={videoFrames} data-testid="search-videos-start">{t('search.videos_start')}</button>
+      <JobBox kinds={['videoframes']} /></div>
+  {/if}
+  {#if data?.tag}<div class="small muted" data-testid="search-tag">{t('search.tag_hint', { tag: getLocale() === 'de' ? data.tag.de : data.tag.key })}</div>{/if}
   {#if data?.q && data.prompt}<div class="small muted" data-testid="search-prompt">{t('search.prompt', { p: data.prompt })}</div>{/if}
   {#if data?.q && !data.total && !loading}
     <div class="empty" data-testid="search-empty"><Icon name="search" size={48} /><h2>{t('search.none')}</h2>
@@ -99,7 +117,9 @@
         <JustifiedGrid items={data.items} {selected} onopen={(i) => (open = i)} testid="search-tile" ondragstart={tileDrag} groupByDate={false} {badge} />
         <p class="small muted"><button class="linkbtn" onclick={() => go('folder', { q: data.q })} data-testid="search-by-name">{t('search.by_name')}</button></p>
       </div>
-      <aside class="card sside" data-testid="search-albums"><AlbumPanel ids={() => [...selected]} /></aside>
+      <Sheet label={t('nav.albums')} testid="search-albums" cls="card sside">
+        {#if selected.size}<button class="btn" onclick={() => go('similar', { ids: [...selected].join(',') })} data-testid="sel-similar"><Icon name="search" size={18} />{t('similar.find_n', { n: selected.size })}</button>{/if}
+        <AlbumPanel ids={() => [...selected]} /></Sheet>
     </div>
   {/if}
 </div>
@@ -117,9 +137,10 @@
   .examples { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
   .chip { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 999px; padding: 6px 14px; cursor: pointer; }
   .chip:hover { border-color: var(--accent); }
+  .at { position: absolute; left: 6px; bottom: 6px; font-size: .72rem; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, .7); color: #fff; }
   .score { position: absolute; right: 6px; top: 6px; font-size: .7rem; padding: 1px 6px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; }
   .slayout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-  .sside { position: sticky; top: 10px; padding: 12px; }
+  :global(.sside) { position: sticky; top: 10px; padding: 12px; }
   .linkbtn { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; }
   @media (max-width: 900px) { .slayout { grid-template-columns: 1fr; } }
 </style>

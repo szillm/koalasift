@@ -132,7 +132,10 @@ def main():
             tmp_album = page.evaluate("""async () => (await (await fetch('/api/albums', {method: 'POST',
                 headers: {'X-KoalaSift': '1', 'Content-Type': 'application/json'}, body: JSON.stringify({name: 'lang test'})})).json()).id""")
             tokens.append("lang test")
-        extra = [f"albums?id={albums[0]['id'] if albums else tmp_album}"]
+        extra = [f"albums?id={albums[0]['id'] if albums else tmp_album}", "suggestions?cat=unsure"]
+        some = (api(page, "/api/review?unreviewed=0&limit=5") or {}).get("items", [])
+        if some:
+            extra.append(f"similar?ids={some[0]['id']}")
         for a in albums:
             tokens.append(a["name"])
         # host names and file names shown as data (privacy list, backup hint), not interface keys

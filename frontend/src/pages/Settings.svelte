@@ -3,6 +3,8 @@
 <script>
   import SettingsExtra from '../components/SettingsExtra.svelte'
   import SettingsMore from '../components/SettingsMore.svelte'
+  import SettingsLearn from '../components/SettingsLearn.svelte'
+  import SettingsView from '../components/SettingsView.svelte'
   import SourceLink from '../components/SourceLink.svelte'
   import Term from '../components/Term.svelte'
   import { t } from '../lib/i18n.js'
@@ -114,7 +116,9 @@
       <h2>{t('settings.language')}</h2>
       <div class="row-lang"><LangSwitch /><span class="small muted">{t('settings.language_hint')}</span></div>
     </section>
+    <SettingsView />
     <SettingsExtra />
+    <SettingsLearn />
     <SettingsMore />
 
     <section class="card settings-section" data-testid="settings-events">
@@ -128,6 +132,8 @@
       <label class="field">{t('settings.events_min')}
         <input type="number" min="2" max="50" step="1" value={p.events_min_items} data-testid="pref-events-min"
           onchange={(e) => save({ events_min_items: Number(e.currentTarget.value) })} /></label>
+      <label class="row"><input type="checkbox" checked={p.events_content_split} data-testid="pref-events-content"
+        onchange={(e) => save({ events_content_split: e.currentTarget.checked })} /> {t('settings.events_content')}</label>
       <div class="small muted">{t('settings.events_hint')}</div>
     </section>
 

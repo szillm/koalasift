@@ -67,8 +67,8 @@ def draw(rel, n, seed):
     cache = os.environ.get("KS_FIXTURE_CACHE", os.path.join(HERE, "..", "data", "fixture-cache"))
     root(f"mkdir -p '/library/{rel}' && chown 33:0 '/library/{rel}'")
     p = subprocess.run(["docker", "run", "--rm", "--user", "33:0", "--entrypoint", "python",
-                        "-v", f"{HERE}:/tests:ro", "-v", f"{host}:/lib", "-v", f"{os.path.abspath(cache)}:/cache:ro",
-                        "koalasift:local", "/tests/fixtures/bench_draw.py", f"/lib/{rel}", "--cache", "/cache",
+                        "-v", f"{HERE}:/tests:ro", "-v", f"{host}:/ksl", "-v", f"{os.path.abspath(cache)}:/cache:ro",
+                        "koalasift:local", "/tests/fixtures/bench_draw.py", f"/ksl/{rel}", "--cache", "/cache",
                         "--n", str(n), "--seed", str(seed)], capture_output=True, text=True)
     if p.returncode:
         raise SystemExit(p.stderr[-800:])

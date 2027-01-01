@@ -15,6 +15,7 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import AlbumPanel from '../components/AlbumPanel.svelte'
+  import Sheet from '../components/Sheet.svelte'
   import MediaFilter from '../components/MediaFilter.svelte'
   import { media } from '../lib/media.svelte.js'
 
@@ -66,7 +67,7 @@
         <div class="igrid">
           <JustifiedGrid items={data.items} {selected} onopen={(i) => (open = i)} testid="inbox-tile" ondragstart={tileDrag} groupByDate={false} {badge} />
         </div>
-        <aside class="card iside" data-testid="inbox-albums"><AlbumPanel ids={() => [...selected]} /></aside>
+        <Sheet label={t('nav.albums')} testid="inbox-albums" cls="card iside"><AlbumPanel ids={() => [...selected]} /></Sheet>
       </div>
       {#if data.total > data.items.length}<p class="small muted">{t('inbox.more', { n: num(data.total - data.items.length) })}</p>{/if}
     {/if}
@@ -82,6 +83,6 @@
   .lnk { margin-left: auto; }
   .dbadge { position: absolute; left: 6px; bottom: 6px; font-size: .72rem; padding: 1px 6px; border-radius: 999px; background: rgba(200, 140, 0, .9); color: #fff; }
   .ilayout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-  .iside { position: sticky; top: 10px; padding: 12px; }
+  :global(.iside) { position: sticky; top: 10px; padding: 12px; }
   @media (max-width: 900px) { .ilayout { grid-template-columns: 1fr; } }
 </style>

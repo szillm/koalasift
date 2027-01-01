@@ -230,6 +230,7 @@
       </div>
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
         <button class="btn" onclick={() => takeOut([...selected])} data-testid="album-take-out"><Icon name="close" size={18} />{t('albums.take_out')}</button>
+        <button class="btn" onclick={() => go('similar', { ids: [...selected].join(',') })} data-testid="sel-similar"><Icon name="search" size={18} />{t('similar.find')}</button>
       </ActionBar>
       {#if album.suggestions?.length}
         <section class="card sugg" data-testid="album-suggestions">
@@ -413,7 +414,7 @@
 {/if}
 
 <style>
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 14px; }
   .acard { display: flex; flex-direction: column; overflow: hidden; padding: 0; color: var(--text); }
   .acard:hover { text-decoration: none; border-color: var(--ks-muted); }
   .cover { aspect-ratio: 4 / 3; background: var(--surface-2); display: grid; place-items: center; color: var(--muted); }
@@ -429,7 +430,7 @@
   .namingcard h2 { margin: 0; }
   .tree { list-style: none; padding-left: 4px; }
   .conflict { color: var(--warn, #c80); }
-  .ecols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .ecols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 16px; }
   .col { display: flex; flex-direction: column; gap: 8px; }
   .check { gap: 8px; }
   .path { word-break: break-all; }

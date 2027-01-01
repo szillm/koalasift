@@ -8,11 +8,12 @@
 
   const GRID = ['grid_select', 'grid_open']
   const PAGES = {
-    review: ['review_keep', 'review_remove', 'review_next', 'review_prev', 'review_info', 'review_zoom', 'review_album', 'review_albumkey', 'review_close'],
+    review: ['review_keep', 'review_remove', 'review_next', 'review_prev', 'review_info', 'review_zoom', 'review_album', 'review_albumkey', 'review_similar', 'review_close'],
     swipe: ['swipe_right', 'swipe_left', 'swipe_up', 'swipe_info', 'swipe_undo'],
     dupes: ['dupes_pick', 'dupes_keep', 'dupes_remove', 'dupes_only', 'dupes_play', 'dupes_apply', 'dupes_basket', 'dupes_group'],
     basket: ['basket_keep', 'basket_remove'],
-    albums: GRID, inbox: GRID, events: GRID, suggestions: GRID,
+    albums: GRID, inbox: GRID, events: GRID, suggestions: [...GRID, 'sugg_not', 'unsure_answer', 'review_similar'],
+    similar: GRID,
     map: ['map_box'],
     search: ['search_go', ...GRID],
   }

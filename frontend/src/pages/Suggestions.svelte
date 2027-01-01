@@ -21,9 +21,11 @@
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
   import SensitivePanel from '../components/SensitivePanel.svelte'
+  import UncertainPanel from '../components/UncertainPanel.svelte'
 
   const CATS = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed', 'whatsapp']
-  const ALLCATS = [...CATS, 'sensitive']            // sensitive pictures: own panel (other actions)
+  const ALLCATS = [...CATS, 'sensitive', 'unsure']  // sensitive pictures, uncertain cases: own panels
+  const LEARN = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed']   // decisions here teach the detection
   const LEVELS = ['certain', 'suspect']
   const FAIL_KEYS = ['fail_blur_certain', 'fail_blur_suspect', 'fail_dark_certain', 'fail_dark_suspect',
     'fail_bright_certain', 'fail_bright_suspect', 'fail_flat', 'fail_edge']
@@ -66,7 +68,7 @@
     const mv = media.value
     const c = cat, sb = cat === 'whatsapp' ? sub : '', lv = cat === 'failed' ? level : ''
     storeSet('ks-sugg-cat', c)
-    if (c === 'sensitive') return
+    if (c === 'sensitive' || c === 'unsure') return
     // read `data` untracked: this effect sets it, tracking it made every answer trigger the next request
     untrack(() => { if (data && data._cat !== c) data = null })   // same tab, other sub group: keep the old list until the new one is there
     api.get(withMedia(withPerson(`/api/suggest?cat=${c}&sub=${sb}&level=${lv}`))).then((r) => {
@@ -117,7 +119,7 @@
   // decisions go into the shared review basket, checked and carried out there
   async function toBin(ids, bin) {
     if (!ids.length) return
-    await api.post('/api/bins/put', { ids, bin, source: 'suggestion' })
+    await api.post('/api/bins/put', { ids, bin, source: 'suggestion', learn: LEARN.includes(cat) ? cat : '' })
     toast(t(bin === 'keep' ? 'bins.put_keep' : 'bins.put_remove', { n: ids.length }),
       { kind: 'success', action: { label: t('bins.check'), run: () => go('basket') } })
     ids.forEach((i) => selected.delete(i))
@@ -126,14 +128,33 @@
   }
   // in the big view: decide and stay at the same position (the list shrinks)
   async function lbDecide(f, bin) {
-    await api.post('/api/bins/put', { ids: [f.id], bin, source: 'suggestion' })
+    await api.post('/api/bins/put', { ids: [f.id], bin, source: 'suggestion', learn: LEARN.includes(cat) ? cat : '' })
     app.binsVersion++
+    drop(f)
+  }
+  // "not this category": only an example for the learning detection, nothing goes into a bin
+  async function notCat(list) {
+    if (!list.length || !LEARN.includes(cat)) return
+    let queued = false
+    for (const f of list) {
+      const r = await api.post('/api/learn/example', { id: f.id, category: cat, positive: false })
+      queued = queued || !!r.queued
+    }
+    toast(t('learn.not_done', { n: list.length, cat: t('sugg.cat.' + cat) }) + (queued ? ' · ' + t('learn.auto_training') : ''), { kind: 'success' })
+    list.forEach((f) => { selected.delete(f.id); drop(f) })
+  }
+  function drop(f) {
     const i = data.items.findIndex((x) => x.id === f.id)
     if (i >= 0) { data.items.splice(i, 1); data.total--; if (data.counts[cat] != null) data.counts[cat]-- }
     if (!data.items.length) open = -1
     else if (open >= data.items.length) open = data.items.length - 1
   }
 </script>
+
+<svelte:window onkeydown={(e) => {
+  if (open < 0 || !data?.items?.[open] || !LEARN.includes(cat) || e.target?.closest?.('input, textarea, select')) return
+  if (e.key === 'n' || e.key === 'N') { e.preventDefault(); notCat([data.items[open]]) }
+}} />
 
 <div class="page">
   <div class="page-head">
@@ -150,9 +171,12 @@
             {t('sugg.cat.' + c)}{#if data?.counts} · {num(data.counts[c])}{/if}</button>
         {/each}
         <button class:active={cat === 'sensitive'} onclick={() => setCat('sensitive')} data-testid="sugg-tab-sensitive">{t('sugg.cat.sensitive')}</button>
+        <button class:active={cat === 'unsure'} onclick={() => setCat('unsure')} data-testid="sugg-tab-unsure">{t('learn.tab')}</button>
       </div>
       {#if cat === 'sensitive'}
         <SensitivePanel />
+      {:else if cat === 'unsure'}
+        <UncertainPanel />
       {:else}
       <p class="small muted hint">{t('sugg.hint.' + cat)}</p>
       {#if cat === 'whatsapp' && data?.wa_counts}
@@ -176,6 +200,7 @@
       <ActionBar count={selected.size} onclear={() => selected.clear()}>
         <button class="btn success" onclick={() => toBin([...selected], 'keep')} data-testid="sugg-keep"><Icon name="check" size={18} />{t(binKey('keep', 'to'))}</button>
         <button class="btn danger" onclick={() => toBin([...selected], 'remove')} data-testid="sugg-remove"><Icon name="cleanup" size={18} />{t(binKey('remove', 'to'))}</button>
+        {#if LEARN.includes(cat)}<button class="btn" onclick={() => notCat(data.items.filter((i) => selected.has(i.id)))} data-testid="sugg-not" title={t('learn.not_title')}>{t('learn.not_cat', { cat: t('sugg.cat.' + cat) })}</button>{/if}
       </ActionBar>
       {#if !data}
         <div class="empty">{t('common.loading')}</div>
@@ -257,6 +282,7 @@
           <div><b>{t('sugg.cat.' + f.category)}</b> · {f.level ? t('sugg.fail.' + f.level) : Math.round(f.score * 100) + ' %'}</div>
         {/if}
         <ul>{#each f.reasons as r}<li>{r}</li>{/each}</ul>
+        {#if LEARN.includes(cat)}<button class="btn small" onclick={() => notCat([f])} data-testid="lightbox-not" title={t('learn.not_title')}>{t('learn.not_cat', { cat: t('sugg.cat.' + cat) })} <kbd>N</kbd></button>{/if}
       </div>
     {/snippet}
   </Lightbox>

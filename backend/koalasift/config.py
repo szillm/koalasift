@@ -195,6 +195,7 @@ DEFAULT_PREFS: dict = {
     "wizard_done": False,       # setup assistant finished or skipped
     "language": "",             # UI language: "" = automatic (KS_DEFAULT_LANGUAGE, browser), "en", "de"
     "events_gap_hours": 4.0,    # a new event starts after this many hours without a picture
+    "events_content_split": True,   # ... and where the picture content changes for good (CLIP, events.py)
     "events_gps_km": 50.0,      # ... or when the position jumps further than this
     "events_min_items": 3,      # smaller runs are not events (the pictures stay loose)
     "organize_template": "{year}/{date} {event}",   # folder structure: last used template
@@ -247,4 +248,8 @@ DEFAULT_PREFS: dict = {
     "selfbackup_last": 0.0,
     "selfbackup_last_error": "",
     "tour_done": False,         # first-start tour seen or skipped
+    "preselect_imported": 0.0,  # time the optional preselect.json was imported (at most once, scope.py)
+    "tag_terms_extra": [],      # own terms for the automatic tags (tags.py), "Deutsch = english"
+    "tags_sig": "",             # ... word list the stored tags were computed with
+    "video_frame_step": 3.0,    # ... seconds between two frames (2-5)
 }

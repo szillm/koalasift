@@ -74,6 +74,18 @@ _cache: dict = {"sig": None, "shas": [], "emb": None, "at": 0.0}
 _lock = threading.Lock()
 
 
+def _merge_terms() -> None:
+    """The word list of the automatic tags doubles as translation table (German -> English)."""
+    from .tags_terms import TERMS
+    for de, en in TERMS:
+        w = re.sub(r"\s*\(.*\)$", "", de).strip().lower()
+        if " " not in w and w not in DE_EN:
+            DE_EN[w] = en
+
+
+_merge_terms()
+
+
 def _compound(w: str) -> str | None:
     """Split a German compound into known words ("geburtstagskuchen" -> "birthday cake")."""
     if w in DE_EN:
@@ -178,15 +190,25 @@ def search(q: str, media: str = "", year: str = "", source: str = "", kept: bool
     prefix, kept (only pictures in the basket column "keep" or marked as kept)."""
     from . import bins, sources
     from .catalog import get_catalog, public
+    from . import tags
     con = get_con()
     sc, thr, prompt = scores(con, q)
+    tag = tags.match_key(con, q)
+    tagged = tags.shas_with(con, tag) if tag else set()
+    frames = video_hits(con, prompt, thr) if prompt else {}
     cat = get_catalog()
     keep_paths = set(bins.paths(con, "keep")) | {p for (p,) in con.execute("SELECT path FROM st.file_flags WHERE flag='keep'")} if kept else None
     src_lib = sources.by_prefix(source) if source else None
     items = []
     for f in cat.files.values():
         s = sc.get(f["sha256"])
-        if s is None or (not all_scores and s < thr):
+        by_tag = f["sha256"] in tagged
+        fr = frames.get(f["sha256"])
+        if fr and (s is None or fr[1] > s):
+            s = fr[1]
+        if s is None and by_tag:
+            s = thr
+        if s is None or (not all_scores and s < thr and not by_tag):
             continue
         if year and not (f.get("taken_at") or "").startswith(year):
             continue
@@ -196,7 +218,12 @@ def search(q: str, media: str = "", year: str = "", source: str = "", kept: bool
             continue
         if not sources.in_filter(f["path"]):
             continue
-        items.append({**public(f), "score": round(s, 4)})
+        it = {**public(f), "score": round(max(s, thr) if by_tag else s, 4)}
+        if by_tag:
+            it["tag"] = True
+        if fr and fr[1] >= thr:
+            it["at"] = fr[0]                   # video: position of the best matching frame (seconds)
+        items.append(it)
     items.sort(key=lambda x: -x["score"])
     seen, uniq = set(), []
     for it in items:                                 # one entry per content (copies share the score)
@@ -209,5 +236,56 @@ def search(q: str, media: str = "", year: str = "", source: str = "", kept: bool
         uniq = [it for it in uniq if sources.media_of(it) == media]
     years = sorted({(f.get("taken_at") or "")[:4] for f in uniq if (f.get("taken_at") or "")[:4].isdigit()}, reverse=True)
     return {"q": q, "prompt": prompt, "threshold": round(thr, 4), "total": len(uniq), "items": uniq[:limit], "years": years,
+            "tag": {"key": tag, "de": tags.label_map(con).get(tag, tag)} if tag else None,
             "media_counts": media_counts,
             **status(con)}
+
+
+def video_hits(con, prompt: str, thr: float) -> dict[str, tuple[float, float]]:
+    """Video search: sha -> (seconds, similarity) of the best matching frame (videoframes.py)."""
+    if not con.execute("SELECT 1 FROM video_frames WHERE emb IS NOT NULL LIMIT 1").fetchone():
+        return {}
+    v = text_vector(con, prompt)
+    best: dict[str, tuple[float, float]] = {}
+    cur = con.execute("SELECT sha, t, emb FROM video_frames WHERE emb IS NOT NULL")
+    while rows := cur.fetchmany(4000):                # in blocks: the frames never sit in memory at once
+        M_ = np.stack([np.frombuffer(r[2], np.float16).astype(np.float32) for r in rows])
+        sims = (M_ @ v) / (np.sqrt(np.einsum("ij,ij->i", M_, M_)) + 1e-9)
+        for (sha, t, _e), x in zip(rows, sims.tolist()):
+            if sha not in best or x > best[sha][1]:
+                best[sha] = (float(t), float(x))
+    return best
+
+
+def similar(ids: list[int], min_sim: float = 0.8, limit: int = 300, media: str = "") -> dict:
+    """"More like this": pictures whose CLIP vector is close to the mean vector of the given ones."""
+    from . import sources
+    from .catalog import get_catalog, public
+    con = get_con()
+    cat = get_catalog()
+    qs = {cat.files[i]["sha256"] for i in ids if i in cat.files}
+    shas, m = _matrix(con)
+    if m is None or not qs:
+        return {"items": [], "total": 0, "query": len(qs), "missing": len(qs), "query_items": []}
+    idx = {s: n for n, s in enumerate(shas)}
+    have = [idx[s] for s in qs if s in idx]
+    if not have:
+        return {"items": [], "total": 0, "query": len(qs), "missing": len(qs),
+                "query_items": [public(cat.files[i]) for i in ids[:12] if i in cat.files]}
+    norms = np.sqrt(np.einsum("ij,ij->i", m, m)) + 1e-9     # no normalised copy of the whole matrix
+    q = (m[have] / norms[have, None]).mean(axis=0)
+    q /= np.linalg.norm(q) + 1e-9
+    sims = dict(zip(shas, ((m @ q) / norms).tolist()))
+    items, seen = [], set(qs)
+    for f in cat.files.values():
+        s = sims.get(f["sha256"])
+        if s is None or s < min_sim or f["sha256"] in seen or not sources.in_filter(f["path"]):
+            continue
+        if media and sources.media_of(f) != media:
+            continue
+        seen.add(f["sha256"])
+        items.append({**public(f), "score": round(s, 4)})
+    items.sort(key=lambda x: -x["score"])
+    qitems = [public(cat.files[i]) for i in ids[:12] if i in cat.files]
+    return {"items": items[:limit], "total": len(items), "query": len(qs), "missing": len(qs) - len(have),
+            "min": min_sim, "query_items": qitems}

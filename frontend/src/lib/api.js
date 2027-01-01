@@ -62,5 +62,7 @@ export const thumbUrl = (f) => f?.thumb_url || (f?.thumb ? `/api/thumb/${f.sha25
 // preview and original carry the content hash: after replace / undo the URL changes, so the
 // browser never shows a cached picture of the old content
 const ver = (f) => (f.sha256 ? `?v=${f.sha256.slice(0, 16)}` : '')
-export const previewUrl = (f) => f.preview_url || `/api/preview/${f.id}${ver(f)}`
+// phone layout: the smaller preview (1280 px) - less data over mobile networks
+const phone = () => typeof document !== 'undefined' && document.documentElement.classList.contains('ks-phone')
+export const previewUrl = (f) => f.preview_url || `/api/preview/${f.id}${ver(f)}${phone() ? (ver(f) ? '&' : '?') + 'size=m' : ''}`
 export const originalUrl = (f) => f.original_url || `/api/original/${f.id}${ver(f)}`

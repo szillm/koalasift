@@ -420,7 +420,7 @@
   .pill { padding: 4px 12px; border-radius: 999px; font-size: .92rem; }
   .pill.remove { background: rgba(220, 60, 60, .12); border: 1px solid rgba(220, 60, 60, .35); }
   .pill.keep { background: rgba(60, 170, 90, .12); border: 1px solid rgba(60, 170, 90, .35); }
-  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; align-items: end; padding: 16px; }
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; align-items: end; padding: 16px; }
   .check { gap: 8px; padding-bottom: 10px; }
   .go { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
   .keys { display: flex; flex-wrap: wrap; gap: 16px; margin: 14px 0; }

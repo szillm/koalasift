@@ -193,8 +193,17 @@ def list_groups(threshold: int, mode: str, folder: str | None, min_size: int, of
     total = len(groups)
     page = groups[offset: offset + limit]
     out = []
+    from . import quality
+    con = get_con()
     for g in page:
+        best, why = (None, [])
+        if g.get("kind") == "similar":
+            try:                                  # best picture of similar ones (quality.py), only a mark
+                best, why = quality.best_of(con, [cat.files[i] for i in g["ids"]])
+            except Exception:
+                best, why = None, []
         out.append({**g, "keep_reasons": [render(r) for r in g["keep_reasons"]],
+                    "best": best, "best_reasons": [render(r) for r in why],
                     "items": [public(cat.files[i]) for i in g["ids"]]})
     return {
         "total": total,

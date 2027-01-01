@@ -236,7 +236,7 @@ def v234(page):
     page.goto(URL + "/#/suggestions")
     page.wait_for_selector('[data-testid="sugg-tabs"]')
     settle(page, 1500)
-    check("suggestions: six category tabs (incl. failed shots) + WhatsApp + sensitive", page.locator('[data-testid="sugg-tabs"] button').count() == 8)
+    check("suggestions: six category tabs (incl. failed shots) + WhatsApp + sensitive + uncertain cases", page.locator('[data-testid="sugg-tabs"] button').count() == 9)
     for c in ("meme", "screenshot"):
         page.locator(f'[data-testid="sugg-tab-{c}"]').click()
         settle(page, 1200)

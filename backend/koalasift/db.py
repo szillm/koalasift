@@ -101,6 +101,20 @@ CREATE TABLE IF NOT EXISTS ai_scan (
     error TEXT
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ai_text (prompt TEXT PRIMARY KEY, emb BLOB) WITHOUT ROWID;
+-- automatic tags from a word list (tags.py), best few per picture
+CREATE TABLE IF NOT EXISTS file_tags (
+    sha TEXT NOT NULL, tag TEXT NOT NULL, score REAL, ver INTEGER,
+    PRIMARY KEY (sha, tag)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS file_tags_tag ON file_tags(tag);
+-- video search (videoframes.py): CLIP vectors of single frames every few seconds
+CREATE TABLE IF NOT EXISTS video_frames (
+    sha TEXT NOT NULL, t REAL NOT NULL, emb BLOB,
+    PRIMARY KEY (sha, t)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS video_scan (
+    sha TEXT PRIMARY KEY, ver INTEGER, at REAL, frames INTEGER, error TEXT
+) WITHOUT ROWID;
 -- sensitive pictures (sensitive.py): only hit counts of the text check, never the text
 CREATE TABLE IF NOT EXISTS sensitive_scan (
     sha TEXT PRIMARY KEY, ver INTEGER, at REAL,
@@ -373,6 +387,24 @@ CREATE TABLE IF NOT EXISTS st.occ_pending (
     path TEXT PRIMARY KEY,
     added_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS st.learn_examples (   -- the user's decisions as examples for the learning detection (learn.py)
+    sha TEXT NOT NULL,
+    category TEXT NOT NULL,                 -- meme | screenshot | document | failed | sensitive
+    label INTEGER NOT NULL,                 -- 1 = is this category, 0 = is not
+    source TEXT,                            -- decision | skip
+    at REAL,
+    PRIMARY KEY (sha, category)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS st.learn_models (     -- one small model per category, trained by the worker
+    category TEXT PRIMARY KEY,
+    model BLOB, dim INTEGER, examples INTEGER, positive INTEGER,
+    accuracy REAL,                          -- balanced accuracy on held-out examples
+    active INTEGER, trained_at REAL
+);
+CREATE TABLE IF NOT EXISTS st.tag_removed (      -- automatic tags the user removed (tags.py)
+    sha TEXT NOT NULL, tag TEXT NOT NULL, at REAL,
+    PRIMARY KEY (sha, tag)
+) WITHOUT ROWID;
 """
 
 # columns added after the first release: (schema, table, column, type)

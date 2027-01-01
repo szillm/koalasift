@@ -6,6 +6,55 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.16.0] – unreleased
+
+### Added
+- **Learning detection:** every answer to a suggestion ("sort out" = yes, "keep" / **Not a …** /
+  key `N` = no, keeping in the suggestion list = weak no) is stored as an example, keyed by the
+  picture's checksum. Per category (memes, screenshots, documents, failed shots, sensitive) the
+  worker trains a small logistic regression on the CLIP vector plus the existing features,
+  automatically after every 20 new answers and with **Learn now**. Active from 30 examples (at
+  least 5 per side), then mixed with the previous detection; accuracy measured on held-out
+  examples; **Reset** per category. New tab **Uncertain cases** (least sure first, keys `Y`/`N`).
+- **Find similar** (key `M`, buttons in review, albums, search, folders): most similar pictures by
+  CLIP vector with a similarity control; several selected pictures search by their mean vector;
+  results can be dragged into albums or put into the basket together.
+- **Automatic tags:** about 330 German/English terms; the best 3–5 per picture are stored after the
+  embeddings. Shown in the detail view (removable), usable in search and the review filter; own
+  terms in the settings (tags are computed again by the worker).
+- **Best picture** of a series and of a group of similar duplicates, marked ★ with a short reason
+  (sharpness, exposure, resolution, an appeal value from the CLIP vector; no extra model).
+- **Events** are also split where the content changes (CLIP + time + place, can be switched off);
+  album name suggestions from place, the most frequent tags and the month ("Lisbon – Beach, May 2023").
+- **Search in videos:** frame vectors every 3 s (2–5 s) in a low-priority, pausable worker job
+  started from the search page; hits jump to the position in the video.
+- **Phone and tablet layout** for the whole interface: bottom navigation on the phone, compact
+  header (mode and dry run stay visible), lists as cards, side panels as bottom sheets, touch
+  targets ≥ 44 px, smaller previews and limited preloading on the phone, swipe view as the
+  default review. Setting **View on this device**: automatic / mobile / desktop, and swipe or grid
+  on tablets.
+- Help page: section *How the detection learns*; new shortcuts listed under `?`.
+
+### Fixed
+- The optional folder preselection (`data/state/preselect.json`) was imported again at every
+  start while the folder selection was empty, so a cleared selection came back after a restart
+  (since 0.8.2). It is now imported at most once on a fresh installation, remembered in the
+  settings and the file is renamed to `preselect.json.imported`; installations already in use never
+  import it.
+
+### Changed
+- Test chain: a quick check (about 8 minutes) after every step, the full chain runs two test
+  instances side by side when there is enough free memory (about 16 instead of 59 minutes);
+  fixed pauses in the browser tests replaced by waiting for network quiet.
+
+### Notes
+- German search words keep being translated by the built-in word list (now including all tag
+  terms); a multilingual CLIP model was checked and is not offered (size versus benefit).
+- Database: new database parts are created on start (`learn_examples`, `learn_models`, `tag_removed` in
+  the state database; `file_tags`, `video_frames`, `video_scan` in the index). Existing data is
+  not changed. After the update the worker computes the tags once for all pictures that already
+  have their CLIP values (no scan; a few minutes of CPU for the word list on the first run).
+
 ## [0.15.0] – unreleased
 
 ### Added
