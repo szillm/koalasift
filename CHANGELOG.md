@@ -6,6 +6,47 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.15.0] – unreleased
+
+### Added
+- **Content search:** search field at the top for the content of pictures and videos (*beach*,
+  *dog in the snow*), German words too (built-in word list incl. compound words). Uses the local
+  CLIP model; missing picture values are computed by the worker after each scan. Results sorted
+  by similarity, filters photos/videos, year, source, only taken over; drag into albums.
+- **Sensitive pictures** as a suggestion category: ID cards/passports, bank cards, letters/
+  invoices/documents, prescriptions, screenshots with passwords or codes. CLIP candidates checked
+  with **Tesseract OCR** (now in the image) for keywords and checked numbers (IBAN, card numbers,
+  passport zone); levels *certain*/*suspect*. Recognised text is never stored, logged or shown.
+  Move to a protected folder (Clean up sources; journal, undo, dry run), mark, "not sensitive".
+  Marked pictures are left out of album export and library unless allowed (export preview says so).
+- **MQTT / Home Assistant** (optional, off by default): discovery sensors for inbox, to review,
+  last scan and its result, scan running, installed/available version, last backup, last own
+  backup; an event after every scan; connection test; password stored encrypted; no paths or
+  picture content. Example automation in the README.
+- **Tour and help:** first-start tour (skippable, again from the help page), `?` shows the
+  shortcuts of the current page, new page *How it works* with the flow, what is stored and what
+  never happens, modes, undo, local models and a list of every outbound connection with its state.
+- **Map** (off by default): a notice before switching on; tiles from OpenStreetMap (own
+  User-Agent, cache ≥ 7 days) or an own tile address, loaded by the server; indicator while
+  internet data loads; Leaflet served locally, clusters, preview on click, rectangle or visible
+  area → review mode or album. "Coming soon" now lists Immich and iCloud (with its limits).
+- **Diagnostics** page: rights and free space per source and target (PUID/PGID hint), app and
+  worker, models, SQLite integrity check, age of last scan and backup, connections, anonymous
+  report to copy.
+- **Nightly backup of KoalaSift's own data** (default on, 03:15): databases via the SQLite online
+  backup, settings, journal; credentials stay encrypted; 7 daily + 4 weekly, only own files are
+  pruned. Target configurable (`compose.backup.yaml`, `KS_BACKUP_HOST_PATH`). Restore from the
+  diagnostics page with preview and confirm word (current state saved first, automatic restart)
+  or with `python -m koalasift.selfbackup`.
+- **Index upkeep:** files moved outside KoalaSift (same checksum, new path) are recognised by the
+  scan and the entry moves with its decisions; orphan entries in the statistics with "Clean up"
+  (marked missing, nothing deleted); *Settings → Reset index* with a choice of what to keep
+  (decisions, albums, persons), backup first and a confirm word.
+
+### Fixed
+- A folder that disappeared between two scans left its entries "present" (now missing).
+- Confirm words for restore and reset are accepted in every interface language.
+
 ## [0.14.0] – unreleased
 
 ### Added

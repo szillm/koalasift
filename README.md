@@ -28,6 +28,11 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Inbox and automatic scan](#inbox-and-automatic-scan)
 - [Swipe view on the phone](#swipe-view-on-the-phone)
 - [WebDAV sources and export](#webdav-sources-and-export)
+- [Content search](#content-search)
+- [Sensitive pictures](#sensitive-pictures)
+- [Map](#map)
+- [Home Assistant (MQTT)](#home-assistant-mqtt)
+- [Help, diagnostics and privacy](#help-diagnostics-and-privacy)
 - [Optional AI features](#optional-ai-features)
 - [Security](#security)
 - [Update, backup, uninstall](#update-backup-uninstall)
@@ -47,6 +52,7 @@ Detailed guide (NAS, Docker Desktop, drives, reverse proxy, all settings): [docs
 - **Review mode:** go through images one by one with the keyboard (`K` = **Keep**, `Delete` = **To remove**). A filmstrip groups **Series** (shots taken in a row): "keep the best, remove the rest".
 - **Videos:** a page of their own with filters (very short, screen recordings, WhatsApp clips, duplicates); playback in the browser, keep or remove like photos. See [Videos](#videos).
 - **Organize:** events built from date and GPS, suggestions for pictures without date, virtual albums and a folder structure from a template, with preview and Undo. See [Organize](#organize).
+- **Search, map, Home Assistant:** content search (*beach*, *Hund im Schnee*), sensitive pictures (ID cards, bank cards, documents) as suggestions, an optional map, MQTT sensors for Home Assistant, a diagnostics page and a nightly backup of KoalaSift's own data. See [Content search](#content-search) and the sections after it.
 - **Review basket:** all decisions are collected first and only applied when you say so.
 - **Cleanup** page: everything in the cleanup folder with origin, reason, time and size; **Restore** or **Delete permanently** (double confirmation).
 - **Safety:** **Dry run** on by default, **Undo** per action and batch, action **Log** (JSON/CSV), backup reminder before the first real change, moving keeps owner, permissions and modification time. Live Photos: the matching `.MOV`/`.MP4` always moves along.
@@ -229,16 +235,64 @@ New WebDAV sources start in **Keep & Curate** (nothing on the server is changed)
 
 Use `https://` – with `http://` the login is sent unencrypted (only in your own network or VPN).
 
+## Content search
+
+The search field at the top searches the **content** of pictures and videos: *beach*, *dog in the snow*, *birthday cake*, also in German (*Strand*, *Hund im Schnee*, *Geburtstagskuchen* – a built-in word list translates for the model). Results are sorted by similarity and can be filtered (photos/videos, year, source, only taken over) and dragged into albums. It uses the optional CLIP model (see [Optional AI features](#optional-ai-features)); the picture values are computed by the worker after each scan, the search itself runs on your server. **File names** are searched from the same page with the link **Search by file name instead**.
+
+## Sensitive pictures
+
+A category under **Suggestions**: photos of **ID cards and passports**, **bank and credit cards**, **letters, invoices and documents**, **prescriptions** and **screenshots with passwords or codes**. CLIP finds candidates; the image contains **Tesseract OCR**, which checks them for keywords and for checked numbers (IBAN check digits, card numbers with a valid check digit, the machine readable zone of passports). Levels **certain** and **suspect**, thresholds adjustable. The recognised **text is never stored, logged or shown** – only the category and the number of hits.
+
+Actions: **move to a protected folder** (you choose the folder; only in *Clean up* sources, with journal and undo; the dry run only shows the plan), **mark as sensitive** (in *Keep & Curate* sources this is the only action), **not sensitive**. Marked pictures are left out of the album export and the selection library unless you allow it; the export preview says how many.
+
+## Map
+
+**Off by default.** Switching it on first shows this notice: *"The map images are loaded from the internet (provider: …). Your IP address and the map area shown are transmitted. Your photos and their positions do not leave the server."* The map is active only after you confirm, and can be switched off at any time.
+
+- Map images come from **OpenStreetMap** (following its tile usage policy: own User-Agent, cached for at least 7 days in `data/cache/tiles`, limit 200 MB) or from a **tile address of your own** (`https://…/{z}/{x}/{y}.png`). The KoalaSift server loads them – the provider sees the server, not your browser – and a dot in the map corner lights up while map data is loaded from the internet.
+- Leaflet is part of KoalaSift (no script from outside). Positions are clustered; a click shows the picture and the place (offline with the GeoNames city list). **Select area** or **Select visible area** opens the pictures inside in review mode or drags them into an album. Filters as everywhere: photos/videos, year, source, only taken over.
+
+## Home Assistant (MQTT)
+
+Optional, **off by default** (Settings → MQTT): broker, port, user, password (stored encrypted), topic prefix (default `koalasift`), TLS, **Test connection**. With Home Assistant discovery KoalaSift appears as a device with the sensors *New in inbox*, *To review*, *Last scan*, *Last scan result*, *Scan running*, *Installed version*, *Available version*, *Last backup* and *Last KoalaSift data backup*. The state is sent when it changes and at least every 10 minutes (`<prefix>/state`, retained); after every scan an event follows on `<prefix>/event`. No picture content, file names or paths are ever sent.
+
+Example automation (notification after the nightly scan when there is something new):
+
+```yaml
+automation:
+  - alias: "KoalaSift: new pictures after the nightly scan"
+    triggers:
+      - trigger: mqtt
+        topic: koalasift/event
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.payload_json.kind == 'scan_done' and trigger.payload_json.new > 0 }}"
+    actions:
+      - action: notify.mobile_app_my_phone
+        data:
+          title: "KoalaSift"
+          message: "{{ trigger.payload_json.new }} new pictures in the inbox"
+```
+
+## Help, diagnostics and privacy
+
+- **First-start tour** (skippable; again under **How it works**), **`?`** shows the keyboard shortcuts of the current page.
+- **How it works:** what KoalaSift does, the flow *Scan → Review → Basket → Carry out*, what the database stores and what never happens, modes and dry run, undo and journal, the local models, and a **privacy list of every connection to other computers** with its switch and state (version check, map, WebDAV, MQTT, backup service, model downloads by button – nothing else, no telemetry).
+- **Diagnostics:** read/write rights and free space per source and target (with a PUID/PGID hint), app and worker status, models, database check (`integrity_check`), age of the last scan and backup, external connections, **Copy report** (anonymous: no passwords, paths or names).
+- **Index upkeep:** files moved outside KoalaSift (same checksum, new path) are recognised by the next scan – the entry moves along with its decisions instead of appearing twice; entries of a folder that disappeared no longer count as present. **Statistics → Index upkeep** finds entries whose file is gone ("Clean up" marks them missing, nothing is deleted). **Settings → Reset index** empties the index after a backup; choose what to keep (decisions, albums, persons); the journal, sources and settings always stay. No scan starts by itself.
+
 ## Optional AI features
 
 The models are **not** part of the image. They are downloaded on first use (button on the page) into `/data/models` and can be deleted again under **Settings → Models & storage**. Everything else works without them.
 
 | Feature | Model | Size | License |
 |---|---|---|---|
-| Suggestions | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova | ~150 MB | MIT ([model card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
+| Suggestions, content search, sensitive pictures | CLIP ViT-B/32 (OpenAI), quantized ONNX export by Xenova | ~150 MB | MIT ([model card](https://huggingface.co/Xenova/clip-vit-base-patch32)) |
 | People (default) | OpenCV Zoo YuNet + SFace (`face_detection_yunet_2023mar.onnx`, `face_recognition_sface_2021dec.onnx`) | ~39 MB | MIT / Apache-2.0 ([OpenCV Zoo](https://github.com/opencv/opencv_zoo)) |
 | People (alternative) | InsightFace *buffalo_l* (`det_10g.onnx`, `w600k_r50.onnx`) | ~280 MB download, ~180 MB on disk | **Non-commercial research use only** ([InsightFace](https://github.com/deepinsight/insightface#license)) |
 | Place names of events | GeoNames *cities15000* (city list, not a model) | ~3 MB download | CC BY 4.0 ([GeoNames](https://www.geonames.org/)) |
+
+The text check of sensitive pictures uses **Tesseract OCR** (Apache-2.0, with German and English language data), which is part of the image.
 
 All analysis runs locally on the CPU; no images leave your computer.
 
@@ -264,6 +318,22 @@ docker compose pull && docker compose up -d
 ```
 
 **Backup:** `data/state` holds your decisions, sources, login and the action log – back it up. `index`, `thumbs`, `previews`, `models` and `cache` can be rebuilt.
+
+**Own nightly backup:** KoalaSift backs up its own data every night at **03:15** (before the automatic scan; on by default, Diagnostics → Backup of the KoalaSift data): both databases through SQLite's online backup, the settings and the journal, as `koalasift-backup-<date>-<time>.tar.gz`. Stored passwords stay encrypted inside; the key (`data/state/secret.key`) is not part of it, so keep a copy of it with your normal backup if you want to restore on another machine. No thumbnails or caches. It keeps 7 daily and 4 weekly backups and only ever deletes its own files. The default folder is `data/backups` – better point it at a folder that is itself backed up, e.g. with `compose.backup.yaml`:
+
+```bash
+# .env
+COMPOSE_FILE=compose.yaml:compose.backup.yaml      # split setup: compose.split.yaml:compose.split.backup.yaml
+KS_BACKUP_HOST_PATH=/path/to/backups/koalasift      # must exist and be writable for PUID/PGID
+```
+
+**Restore:** Diagnostics → choose a backup → preview (date, entries, albums, persons) → type the confirm word → KoalaSift saves the current state first (`…-pre-restore`), restores and restarts. On the command line (the containers restart afterwards):
+
+```bash
+docker compose exec koalasift python -m koalasift.selfbackup list
+docker compose exec koalasift python -m koalasift.selfbackup restore koalasift-backup-20270101-031500.tar.gz --yes
+docker compose restart
+```
 
 **Forgotten password:**
 

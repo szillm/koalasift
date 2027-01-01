@@ -345,6 +345,8 @@ Set them with `-e` (`docker run`) or in `.env` (Compose). Settings such as dry r
 | `KS_MEM` | `4g` | Memory limit (`compose.yaml`) |
 | `KS_APP_MEM`, `KS_APP_CPUS`, `KS_WORKER_MEM`, `KS_WORKER_CPUS` | `1g`, `1`, `3g`, `4` | Limits in `compose.split.yaml` |
 | `KS_MNT_HOST_PATH`, `KS_MEDIA_HOST_PATH` | `/mnt`, `/media` | Host folders for `compose.drives.yaml` |
+| `KS_BACKUP_HOST_PATH` | – | Host folder for KoalaSift's own backup (`compose.backup.yaml`, mounted as `/backups`) |
+| `KS_BACKUP_DIR` | – (`data/backups`) | Backup folder inside the container; set by `compose.backup.yaml` |
 | `COMPOSE_PROJECT_NAME` | folder name | Name of the instance |
 | `COMPOSE_FILE` | `compose.yaml` | Which compose files to combine |
 | `KS_ENV_FILE` | `.env` | Other env file (several instances in one folder) |
@@ -393,6 +395,31 @@ Your data folder stays; index and decisions are kept. New versions are listed in
 | `data/cache`, `data/logs` | caches, logs | no |
 
 Keep the backup private: `data/state` contains the password hash and the session key.
+
+### KoalaSift's own nightly backup
+
+Every night at 03:15 (Diagnostics → *Backup of the KoalaSift data*; on by default, time adjustable) KoalaSift writes `koalasift-backup-YYYYMMDD-HHMMSS.tar.gz` with both databases (SQLite online backup, consistent while the app runs), the settings and the journal. Not included: thumbnails, previews, caches, models and the key `data/state/secret.key` – stored passwords stay encrypted in the archive and can only be read again with that key. Retention: 7 daily + 4 weekly; manual and `pre-restore`/`pre-reset` backups: the last 5. Only files named like this are ever deleted.
+
+Target folder, in this order: the setting in Diagnostics, `KS_BACKUP_DIR`, `data/backups`. The default lies inside the data folder; point it at a folder that is itself backed up (NAS share, second disk) with the optional compose file:
+
+```bash
+# .env
+COMPOSE_FILE=compose.yaml:compose.backup.yaml      # split: compose.split.yaml:compose.split.backup.yaml
+KS_BACKUP_HOST_PATH=/srv/backups/koalasift          # create it first, writable for PUID/PGID
+```
+
+**Restore** in Diagnostics: choose a backup, check the preview (date, entries, albums, persons), type the confirm word. The current state is saved first as `…-pre-restore.tar.gz`, then the databases are replaced and app and worker restart. Journal files are only added, never shortened. From the command line:
+
+```bash
+docker compose exec koalasift python -m koalasift.selfbackup list
+docker compose exec koalasift python -m koalasift.selfbackup create
+docker compose exec koalasift python -m koalasift.selfbackup restore <file> --yes
+docker compose restart
+```
+
+## MQTT, map and outbound connections
+
+KoalaSift makes no connection to other computers unless you switch it on. The page *How it works → Privacy* lists all of them with their state: the version check (GitHub, daily, asked on first start), the map (tiles from OpenStreetMap or your own tile server, loaded by the KoalaSift server; off until you confirm the notice), WebDAV sources and export targets, MQTT (off by default), the API of a backup service (optional) and model downloads (only by button). MQTT needs a broker reachable from the container (host, port, optional TLS); see the README for the Home Assistant sensors and an example automation.
 
 ## Password reset
 
