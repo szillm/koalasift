@@ -13,6 +13,7 @@ import re
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -94,7 +95,7 @@ def main():
         page.fill("input[type=password]", U.PASS)
         page.click("button.btn.primary")
         page.wait_for_selector('[data-testid="nav"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         me = api(page, "/api/me")
         check("choice from the login page is saved for the user", me and me.get("language") == "en", str(me and me.get("language")))
         side = page.locator('aside [data-testid="source-link"]').first
@@ -140,7 +141,7 @@ def main():
         tokens.sort(key=len, reverse=True)
         for name in PAGES + extra:
             page.goto(U.URL + f"/#/{name}")
-            page.wait_for_timeout(1500)
+            settle(page, 1500)
             text = visible_text(page)
             for tok in tokens:
                 if len(tok) >= 2:
@@ -164,7 +165,7 @@ def main():
         page.locator('[data-testid="settings-language"] [data-testid="lang-de"]').click()
         page.wait_for_load_state("load")
         page.wait_for_selector('[data-testid="nav"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         nav = page.locator('[data-testid="nav"]').inner_text()
         check("settings: switch to German", "Übersicht" in nav and "Einstellungen" in nav, nav[:200])
         me = api(page, "/api/me")

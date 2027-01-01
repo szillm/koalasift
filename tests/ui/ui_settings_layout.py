@@ -6,6 +6,7 @@ scrolling. Screenshots go to the shots folder. No JavaScript errors."""
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -30,11 +31,11 @@ def main():
             page.fill("input[autocomplete=username]", U.USER)
             page.fill("input[type=password]", U.PASS)
             page.click("button.btn.primary")
-            page.wait_for_timeout(1500)
+            settle(page, 1500)
             page.goto(U.URL + "/#/settings")
             page.wait_for_selector('[data-testid="settings-mqtt"]')
             page.wait_for_selector('[data-testid="settings-autoscan"]')
-            page.wait_for_timeout(800)
+            settle(page, 800)
             secs = page.evaluate(MEASURE)
             check(f"{name}: all settings sections found", len(secs) >= 14, str([s["id"] for s in secs]))
             ws = [round(s["w"]) for s in secs]

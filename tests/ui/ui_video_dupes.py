@@ -8,6 +8,7 @@ import os
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -43,7 +44,7 @@ def main():
         check("group shows the videos with duration badge", grp.locator('[data-testid="dupe-video"]').count() >= 4)
         grp.locator('[data-testid="dupe-compare-open"]').click()
         page.wait_for_selector('[data-testid="dupe-compare"]')
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         cols = page.locator('[data-testid="compare-item"]')
         n = cols.count()
         check("comparison shows every video of the group side by side", n >= 5, str(n))
@@ -88,7 +89,7 @@ def main():
 
         # B: decisions into the review basket
         page.keyboard.press("b")
-        page.wait_for_timeout(1200)
+        settle(page, 1200)
         cnt = page.evaluate("fetch('/api/bins').then(r => r.json()).then(b => [b.remove.length, b.keep.length])")
         check("B: decisions in the review basket (remove + keep)", cnt[0] == n - 1 and cnt[1] == 1, str(cnt))
         U.clear_bins(page)
@@ -98,7 +99,7 @@ def main():
         page.wait_for_timeout(600)
         if page.locator('.modal button.btn.danger').count():
             page.locator('.modal button.btn.danger').click()
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         dry = page.locator('.modal').count() and page.locator('.modal').inner_text()
         check("Enter: applying respects the dry run (preview shown)", bool(dry), str(dry)[:120])
         if page.locator('.modal').count():

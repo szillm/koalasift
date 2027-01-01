@@ -8,6 +8,7 @@ import re
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -29,7 +30,7 @@ def main():
 
         page.goto(U.URL + "/#/folders")
         page.wait_for_selector('[data-testid="source-row"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         rows = page.locator('[data-testid="source-row"]')
         check("sources: both sources listed with their state", rows.count() == 2
               and all(s == "verfügbar" for s in page.locator('[data-testid="source-state"]').all_inner_texts()),

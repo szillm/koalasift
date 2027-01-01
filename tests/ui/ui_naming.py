@@ -8,6 +8,7 @@ import json
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -78,7 +79,7 @@ def run(page, aid):
     page.select_option('[data-testid="naming-preset"]', "nr_original")
     page.wait_for_timeout(500)
     page.click('[data-testid="naming-save"]')
-    page.wait_for_timeout(800)
+    settle(page, 800)
     saved = page.request.get(U.URL + f"/api/albums/{aid}/naming").json()["naming"]
     check("naming saved with the album", saved["preset"] == "nr_original" and saved["digits"] == 4, str(saved))
     U.shot(page, "80-naming")

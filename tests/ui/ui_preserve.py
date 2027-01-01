@@ -11,6 +11,7 @@ import os
 import sys
 
 from playwright.sync_api import sync_playwright
+from settle import settle  # noqa: E402
 
 import ui_test as U
 
@@ -56,7 +57,7 @@ def main():
         # ---- sources: badge, mode switch with explanation
         page.goto(U.URL + "/#/folders")
         page.wait_for_selector('[data-testid="source-row"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         row = page.locator('[data-testid="source-row"]', has_text=ARCH)
         check("sources: archive badge on the archive source", row.locator('[data-testid="source-archive"]').inner_text() == "Archiv bewahren")
         check("sources: badge only on the two archives, not on the library", page.locator('[data-testid="source-archive"]').count() == 2
@@ -96,19 +97,19 @@ def main():
         page.goto(U.URL + "/#/review")
         page.reload()
         page.wait_for_selector('[data-testid="review-filters"]')
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         page.locator('[data-testid="review-folder"]').fill(f"{prefix}/DCIM")
-        page.wait_for_timeout(1500)
+        settle(page, 1500)
         page.locator('[data-testid="review-start"]').click()
         page.wait_for_selector('[data-testid="lightbox"]')
-        page.wait_for_timeout(800)
+        settle(page, 800)
         keep_t = page.locator('[data-testid="lightbox-keep"]').inner_text().strip()
         rem = page.locator('[data-testid="lightbox-remove"]')
         check("review in an archive: 'Übernehmen' instead of 'Behalten'", keep_t == "Übernehmen", keep_t)
         check("review in an archive: 'Nicht übernehmen' instead of 'Entfernen'", rem.inner_text().strip() == "Nicht übernehmen", rem.inner_text())
         check("review in an archive: hint that nothing is moved", "nichts verschoben" in (rem.get_attribute("title") or ""))
         rem.click()
-        page.wait_for_timeout(800)
+        settle(page, 800)
         U.shot(page, "26-review-archive")
         head = page.locator('[data-testid="bin-remove"] b').first.inner_text()
         check("basket with archive and library: mixed column title", "nicht übernommen" in head and "entfernt" in head, head)
@@ -119,7 +120,7 @@ def main():
         page.goto(U.URL + "/#/basket")
         page.reload()
         page.wait_for_selector('[data-testid="bins-overview"]')
-        page.wait_for_timeout(1000)
+        settle(page, 1000)
         page.locator('[data-testid="check-remove-all"]').click()
         page.wait_for_timeout(300)
         btn = page.locator('[data-testid="check-apply"]')
@@ -132,7 +133,7 @@ def main():
             api(page, "POST", "/api/bins/put", {"ids": [nfiles[0]["id"]], "bin": "remove"})
             page.reload()
             page.wait_for_selector('[data-testid="bins-overview"]')
-            page.wait_for_timeout(1000)
+            settle(page, 1000)
             page.locator('[data-testid="check-remove-all"]').click()
             page.wait_for_timeout(300)
             check("basket mixed: apply counts only the library picture", btn.is_enabled() and "1" in btn.inner_text(), btn.inner_text())
@@ -160,7 +161,7 @@ def main():
                 U.shot(page, "26-cleanup-archive")
                 sec.locator('[data-testid="archive-restore"]').click()
                 page.locator('.modal button.btn.danger').click()
-                page.wait_for_timeout(1500)
+                settle(page, 1500)
                 check("cleanup page: original restored, section gone", page.locator('[data-testid="archive-backups"]').count() == 0)
                 left = api(page, "GET", "/api/cleanup/replaced")["items"]
                 check("cleanup page: nothing kept any more", not left, str(left)[:200])
