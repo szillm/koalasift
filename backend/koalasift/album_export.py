@@ -323,6 +323,9 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
     used: set[str] = set()
     taken = {r[0].lower() for r in con.execute("SELECT rel FROM st.album_export_items WHERE root=?", (root,))}
     new, deleted, modified, unchanged, per_album = [], [], [], 0, []
+    from . import sensitive
+    hidden = sensitive.excluded_shas(con)        # marked sensitive: no new copies (unless allowed)
+    n_sensitive = 0
     for a in albums:
         d = _album_dir(con, a["id"], a["name"], root, used)
         used.add(d.lower())
@@ -354,6 +357,9 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
                     modified.append({"id": row["id"], "rel": row["rel"]})
                 else:
                     unchanged += 1
+                continue
+            if sha in hidden:
+                n_sensitive += 1
                 continue
             when = (f.get("taken_at") or "")[:10]
             if cfg["sub"] == "year":
@@ -400,7 +406,7 @@ def plan(album_ids: list[int] | None = None, con=None, samples: int = 40) -> dic
                        "conflicts": sum(1 for n in new if n["conflict"]),
                        "videos": sum(1 for n in new if n["media"] == "video"),
                        "converted": sum(1 for n in new if n["converted"]),
-                       "opts_skipped": sum(1 for n in new if n["opts_skipped"])},
+                       "opts_skipped": sum(1 for n in new if n["opts_skipped"]), "sensitive": n_sensitive},
             "bytes": need, "free": free, "enough_space": free is None or free > need * 1.05 + 50 * 1024 * 1024,
             "sample": [n["rel"] for n in new[:samples]],
             "tree": [{"folder": k, "n": v} for k, v in sorted(folders.items())[:200]]}

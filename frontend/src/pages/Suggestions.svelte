@@ -20,14 +20,16 @@
   import ActionBar from '../components/ActionBar.svelte'
   import JustifiedGrid from '../components/JustifiedGrid.svelte'
   import Lightbox from '../components/Lightbox.svelte'
+  import SensitivePanel from '../components/SensitivePanel.svelte'
 
   const CATS = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed', 'whatsapp']
+  const ALLCATS = [...CATS, 'sensitive']            // sensitive pictures: own panel (other actions)
   const LEVELS = ['certain', 'suspect']
   const FAIL_KEYS = ['fail_blur_certain', 'fail_blur_suspect', 'fail_dark_certain', 'fail_dark_suspect',
     'fail_bright_certain', 'fail_bright_suspect', 'fail_flat', 'fail_edge']
   const SUBS = ['meme', 'screenshot', 'photo_nofaces', 'photo_people']
   const stored = localStorage.getItem('ks-sugg-cat')
-  let cat = $state(CATS.includes(route.params.cat) ? route.params.cat : CATS.includes(stored) ? stored : 'meme')
+  let cat = $state(ALLCATS.includes(route.params.cat) ? route.params.cat : ALLCATS.includes(stored) ? stored : 'meme')
   let sub = $state(SUBS.includes(route.params.sub) ? route.params.sub : '')
   let level = $state(LEVELS.includes(route.params.level) ? route.params.level : '')   // failed shots: certain | suspect
   let failTh = $state(null)
@@ -64,6 +66,7 @@
     const mv = media.value
     const c = cat, sb = cat === 'whatsapp' ? sub : '', lv = cat === 'failed' ? level : ''
     storeSet('ks-sugg-cat', c)
+    if (c === 'sensitive') return
     // read `data` untracked: this effect sets it, tracking it made every answer trigger the next request
     untrack(() => { if (data && data._cat !== c) data = null })   // same tab, other sub group: keep the old list until the new one is there
     api.get(withMedia(withPerson(`/api/suggest?cat=${c}&sub=${sb}&level=${lv}`))).then((r) => {
@@ -146,7 +149,11 @@
           <button class:active={cat === c} onclick={() => setCat(c)} data-testid={`sugg-tab-${c}`}>
             {t('sugg.cat.' + c)}{#if data?.counts} · {num(data.counts[c])}{/if}</button>
         {/each}
+        <button class:active={cat === 'sensitive'} onclick={() => setCat('sensitive')} data-testid="sugg-tab-sensitive">{t('sugg.cat.sensitive')}</button>
       </div>
+      {#if cat === 'sensitive'}
+        <SensitivePanel />
+      {:else}
       <p class="small muted hint">{t('sugg.hint.' + cat)}</p>
       {#if cat === 'whatsapp' && data?.wa_counts}
         <div class="row wrap subs" data-testid="wa-subs">
@@ -197,6 +204,7 @@
             {#snippet badge(it)}{#if it.level}<span class="score lvl" class:certain={it.level === 'certain'} data-testid="fail-badge">{t('sugg.fail.' + it.level)}</span>{:else if cat !== 'whatsapp'}<span class="score">{Math.round(it.score * 100)}</span>{:else if it.likely}<span class="score" title={t('sugg.wa.likely')}>?</span>{/if}{/snippet}
           </JustifiedGrid>
         {/if}
+      {/if}
       {/if}
     </div>
 

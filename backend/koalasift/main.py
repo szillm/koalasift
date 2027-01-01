@@ -231,6 +231,7 @@ def me():
         "host_library_path": settings.host_library_path,
         "language": prefs.get("language") or "", "lang": i18n.current(),
         "update_check": prefs.get("update_check") or "", "auto_scan": prefs.get("auto_scan"),
+        "tour_done": prefs.get("tour_done", False), "map_on": bool(prefs.get("map_on") and prefs.get("map_ack")),
     }
 
 
@@ -246,7 +247,7 @@ def prefs_put(body: dict = Body(...)):
     for k, v in body.items():
         if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path",
                                            "auto_scan_last", "inbox_since", "album_export_webdav", "update_last", "update_latest",
-                                           "update_notes", "update_error") or k.startswith("backup_"):
+                                           "update_notes", "update_error") or k.startswith(("backup_", "selfbackup_", "mqtt_", "map_", "sensitive_folder")):
             # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export;
             # backup warning: /api/backup; the rest is kept by KoalaSift itself
             continue
@@ -623,9 +624,14 @@ def _active_job(con):
 
 
 @app.get("/api/jobs/current")
-def job_current():
+def job_current(kind: str = ""):
+    """The active job (else the last one). kind: the newest job of that kind instead (a scan may be
+    followed by the embeddings job at once, so "current" is no longer the scan)."""
     con = get_con()
-    r = _active_job(con) or con.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
+    if kind:
+        r = con.execute("SELECT * FROM jobs WHERE kind=? ORDER BY id DESC LIMIT 1", (kind,)).fetchone()
+    else:
+        r = _active_job(con) or con.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT 1").fetchone()
     if not r:
         return {"job": None}
     d = dict(r)
@@ -2023,7 +2029,7 @@ def suggest_list(cat: str = "", sub: str = "", folder: str | None = None, person
 def review_list(folder: str = "", recursive: bool = True, person: int | None = None, cat: str = "",
                 sub: str = "", unreviewed: bool = False, sort: str = "date", offset: int = 0,
                 limit: int | None = None, kept: bool = False, noalbum: bool = False, year: str = "",
-                event: int | None = None, place: str = "", scene: str = "", inbox: bool = False):
+                event: int | None = None, place: str = "", scene: str = "", inbox: bool = False, bbox: str = ""):
     """Images for review mode, filtered by folder, person, suggestion category
     (or the WhatsApp cluster with an optional sub group) and 'not reviewed yet' (no
     'reviewed' flag and not in one of the two review basket columns).
@@ -2050,6 +2056,12 @@ def review_list(folder: str = "", recursive: bool = True, person: int | None = N
         flags.setdefault(p, set()).add(fl)
     binned = bins.paths(con)
     items = [f for f in items if sources.in_filter(f["path"])]      # source filter (top bar)
+    if bbox:                                                          # map: pictures inside a drawn rectangle
+        from . import mapview
+        bb = mapview.parse_bbox(bbox)
+        if bb is None:
+            raise HTTPException(400, tr("main.invalid_value", key="bbox"))
+        items = [f for f in items if mapview.in_bbox(f, bb)]
     items = _review_more_filters(con, items, kept, noalbum, year, event, place, scene)
     if inbox:                                                         # inbox: new since last time
         from . import inbox as inbox_
@@ -2469,6 +2481,303 @@ def face_thumb(face_id: int):
     if not p.exists():
         raise HTTPException(404)
     return FileResponse(p, media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
+
+
+# ---------------------------------------------------------------- 0.15: search, sensitive, MQTT, map, diagnose, own backup, index upkeep
+def _words(key: str) -> set[str]:
+    """A typed confirm word counts in every interface language (the page may show another one)."""
+    from .i18n import LANGS, _dict
+    return {_dict(lang).get(key, "").lower() for lang in LANGS} - {""} | {tr(key).lower()}
+
+
+def _call(fn, *a, **kw):
+    """Errors of the code below carry an i18n marker (ValueError subclasses) -> 400."""
+    try:
+        return fn(*a, **kw)
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(400, tr_marker(str(e)))
+
+
+@app.get("/api/search")
+def search_get(q: str = "", media: str = "", year: str = "", source: str = "", kept: bool = False, limit: int = 300):
+    """Content search with the local CLIP model (German terms are translated)."""
+    from . import classify, search
+    if not classify.models_present():
+        return {"q": q, "items": [], "total": 0, "years": [], **search.status()}
+    if len(q.strip()) < 2:
+        return {"q": q, "items": [], "total": 0, "years": [], **search.status()}
+    if media not in ("", "image", "video"):
+        raise HTTPException(400, tr("main.invalid_value", key="media"))
+    return search.search(q.strip()[:200], media=media, year=year[:4], source=source, kept=kept, limit=max(1, min(2000, limit)))
+
+
+@app.get("/api/search/status")
+def search_status():
+    from . import search
+    return search.status()
+
+
+@app.post("/api/search/embed")
+def search_embed():
+    """Compute the missing image embeddings now (job "classify"; needs the CLIP model)."""
+    from . import classify
+    if not classify.models_present():
+        raise HTTPException(400, tr("worker.clip_models_missing"))
+    return _create_job("classify")
+
+
+@app.get("/api/sensitive")
+def sensitive_get(level: str = "", cat: str = ""):
+    from . import sensitive
+    if level not in ("", "certain", "suspect") or (cat and cat not in sensitive.CATS):
+        raise HTTPException(400, tr("main.invalid_value", key="level"))
+    return sensitive.compute(level=level, cat=cat)
+
+
+@app.post("/api/sensitive/mark")
+def sensitive_mark(body: dict = Body(...)):
+    """state: "sensitive" (mark), "not" (is not sensitive), null (take the decision back)."""
+    from . import sensitive
+    state = body.get("state")
+    if state not in ("sensitive", "not", None):
+        raise HTTPException(400, tr("main.invalid_value", key="state"))
+    cat = body.get("cat") or ""
+    if cat and cat not in sensitive.CATS:
+        raise HTTPException(400, tr("main.invalid_value", key="cat"))
+    n = sensitive.mark([int(i) for i in body.get("ids") or []], state, cat)
+    return {"n": n}
+
+
+@app.post("/api/sensitive/protect")
+def sensitive_protect(body: dict = Body(...)):
+    """Move into the protected folder (cleanup sources; journal, undo, dry run) and mark."""
+    from . import sensitive
+    return _call(sensitive.protect, [int(i) for i in body.get("ids") or []], bool(get_prefs()["dry_run"]))
+
+
+@app.put("/api/sensitive/settings")
+def sensitive_settings(body: dict = Body(...)):
+    from . import sensitive
+    vals = {}
+    if "folder" in body:
+        vals["sensitive_folder"] = _call(sensitive.check_folder, str(body.get("folder") or ""))
+    if "export" in body:
+        vals["sensitive_export"] = bool(body.get("export"))
+    for k in ("ocr_min", "clip_suspect", "clip_certain"):
+        if k in body:
+            try:
+                vals["sensitive_" + k] = max(0.0, min(1.0, float(body[k])))
+            except (TypeError, ValueError):
+                raise HTTPException(400, tr("main.invalid_value", key=k))
+    set_prefs(vals)
+    return sensitive.status(get_con())
+
+
+@app.get("/api/mqtt")
+def mqtt_get():
+    from . import mqtt
+    p = get_prefs()
+    return {**mqtt.config(), "last_ok": p.get("mqtt_last_ok") or None, "last_error": tr_marker(p.get("mqtt_last_error") or "")}
+
+
+@app.put("/api/mqtt")
+def mqtt_put(body: dict = Body(...)):
+    from . import mqtt
+    out = _call(mqtt.save, body)
+    if out["on"]:
+        threading.Thread(target=lambda: _quiet(mqtt.publish, force=True), daemon=True).start()
+    return out
+
+
+def _quiet(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except Exception:
+        log.exception("background call failed")
+
+
+@app.post("/api/mqtt/test")
+def mqtt_test(body: dict = Body(default={})):
+    from . import mqtt
+    return _call(mqtt.test, body or None)
+
+
+@app.post("/api/mqtt/publish")
+def mqtt_publish_now():
+    from . import mqtt
+    return {"sent": mqtt.publish(force=True)}
+
+
+@app.get("/api/map")
+def map_get():
+    from . import geo, mapview
+    return {**mapview.config(), "places": geo.present()}
+
+
+@app.put("/api/map")
+def map_put(body: dict = Body(...)):
+    """on needs ack (the notice confirmed in the UI); provider osm | custom with tile_url."""
+    from . import mapview
+    vals = {}
+    if "provider" in body:
+        if body["provider"] not in ("osm", "custom"):
+            raise HTTPException(400, tr("main.invalid_value", key="provider"))
+        vals["map_provider"] = body["provider"]
+    if "tile_url" in body:
+        vals["map_tile_url"] = _call(mapview.check_url, str(body.get("tile_url") or ""))
+    if "attribution" in body:
+        vals["map_attribution"] = str(body.get("attribution") or "")[:200]
+    if vals.get("map_provider") == "custom" and not (vals.get("map_tile_url") or get_prefs().get("map_tile_url")):
+        raise HTTPException(400, tr("map.bad_url"))
+    if "on" in body:
+        on = bool(body["on"])
+        if on and not (body.get("ack") or get_prefs().get("map_ack")):
+            raise HTTPException(400, tr("map.ack_needed"))
+        vals["map_on"] = on
+        if on:
+            vals["map_ack"] = True
+    set_prefs(vals)
+    return mapview.config()
+
+
+@app.get("/api/map/tile/{z}/{x}/{y}.png")
+def map_tile(z: int, x: int, y: int):
+    from . import mapview
+    try:
+        data, ctype, src = mapview.tile(z, x, y)
+    except mapview.MapError as e:
+        raise HTTPException(404 if "bad_tile" in str(e) else 409, tr_marker(str(e)))
+    return Response(data, media_type=ctype, headers={"Cache-Control": "private, max-age=86400", "X-KS-Tile": src})
+
+
+@app.get("/api/map/points")
+def map_points(media: str = "", year: str = "", source: str = "", kept: bool = False):
+    from . import mapview
+    return mapview.points(media=media, year=year[:4], source=source, kept=kept)
+
+
+@app.get("/api/map/place")
+def map_place(lat: float, lon: float):
+    from . import mapview
+    return {"place": mapview.place(lat, lon)}
+
+
+@app.get("/api/privacy")
+def privacy_get():
+    """All connections to other computers, with switch and state (page "How it works")."""
+    from . import diagnose
+    conns = diagnose.connections()
+    for c in conns:
+        if c.get("error"):
+            c["error"] = tr_marker(c["error"])
+    return {"connections": conns}
+
+
+@app.get("/api/diagnose")
+def diagnose_get():
+    from . import diagnose
+    d = diagnose.collect()
+    if d.get("selfbackup", {}).get("error"):
+        d["selfbackup"]["error"] = tr_marker(d["selfbackup"]["error"])
+    for c in d.get("connections", []):
+        if c.get("error"):
+            c["error"] = tr_marker(c["error"])
+    return d
+
+
+@app.post("/api/diagnose/integrity")
+def diagnose_integrity(body: dict = Body(default={})):
+    from . import diagnose
+    return diagnose.integrity(full=bool((body or {}).get("full", True)))
+
+
+@app.get("/api/diagnose/report")
+def diagnose_report():
+    from . import diagnose
+    return {"text": diagnose.report()}
+
+
+@app.get("/api/selfbackup")
+def selfbackup_get():
+    from . import selfbackup
+    st = selfbackup.status()
+    st["error"] = tr_marker(st.get("error") or "")
+    return {**st, "items": selfbackup.listing()}
+
+
+@app.put("/api/selfbackup")
+def selfbackup_put(body: dict = Body(...)):
+    from . import inbox, selfbackup
+    vals = {}
+    if "on" in body:
+        vals["selfbackup_on"] = bool(body["on"])
+    if "time" in body:
+        hm = inbox.parse_time(str(body.get("time") or ""))
+        if not hm:
+            raise HTTPException(400, tr("main.invalid_value", key="time"))
+        vals["selfbackup_time"] = f"{hm[0]:02d}:{hm[1]:02d}"
+    if "dir" in body:
+        vals["selfbackup_dir"] = _call(selfbackup.check_dir, str(body.get("dir") or ""))
+    set_prefs(vals)
+    if vals.get("selfbackup_on") or "selfbackup_time" in vals:
+        set_prefs(selfbackup.arm(get_prefs()))
+    return selfbackup.status()
+
+
+@app.post("/api/selfbackup/create")
+def selfbackup_create():
+    from . import selfbackup
+    return _call(selfbackup.create)
+
+
+@app.get("/api/selfbackup/preview")
+def selfbackup_preview(name: str):
+    from . import selfbackup
+    return _call(selfbackup.preview, name)
+
+
+@app.post("/api/selfbackup/restore")
+def selfbackup_restore(body: dict = Body(...)):
+    """Needs confirm = the word shown in the dialog. Saves the current state first; app and
+    worker restart afterwards (the page reloads)."""
+    from . import selfbackup
+    if (body.get("confirm") or "").strip().lower() not in _words("selfbackup.confirm_word"):
+        raise HTTPException(400, tr("selfbackup.confirm_wrong", word=tr("selfbackup.confirm_word")))
+    r = _call(selfbackup.restore, str(body.get("name") or ""))
+    if not os.environ.get("KS_NO_RESTART"):
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+    return {**r, "restarting": not os.environ.get("KS_NO_RESTART")}
+
+
+@app.get("/api/orphans")
+def orphans_get():
+    """Present entries whose file is gone (checked on disk; can take a moment)."""
+    from . import reconcile
+    o = reconcile.orphans()
+    o.pop("ids", None)
+    return {**o, "counts": reconcile.counts()}
+
+
+@app.post("/api/orphans/clean")
+def orphans_clean():
+    from . import reconcile
+    return reconcile.clean_orphans()
+
+
+@app.get("/api/index/reset")
+def index_reset_preview():
+    from . import reconcile
+    return {**reconcile.reset_preview(), "keep": list(reconcile.KEEP), "word": tr("reconcile.confirm_word")}
+
+
+@app.post("/api/index/reset")
+def index_reset(body: dict = Body(...)):
+    from . import reconcile
+    typed = str(body.get("confirm") or "").strip()
+    word = typed if typed.lower() in _words("reconcile.confirm_word") else tr("reconcile.confirm_word")
+    return _call(reconcile.reset, list(body.get("keep") or []), typed, word)
 
 
 @app.get("/{full_path:path}")

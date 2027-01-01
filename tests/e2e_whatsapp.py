@@ -9,6 +9,7 @@
 import os
 import re
 import sys
+import time
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -35,7 +36,7 @@ def wait(kind, timeout=1800):
     import time
     t0 = time.time()
     while time.time() - t0 < timeout:
-        j = req("GET", "/api/jobs/current")["job"]
+        j = req("GET", f"/api/jobs/current?kind={kind}")["job"]
         if j and j["kind"] == kind and j["status"] not in ("queued", "running", "paused"):
             return j
         time.sleep(2)
@@ -51,6 +52,8 @@ def fixtures():
             req("POST", "/api/folders/toggle", {"path": WA_DIR})
         req("POST", "/api/scan/start")
         wait("scan")
+    while (req("GET", "/api/jobs/current")["job"] or {}).get("status") in ("queued", "running", "paused"):
+        time.sleep(2)                           # the scan may have queued the embeddings job itself
     st = req("GET", "/api/suggest/status")
     if st["to_process"]:
         req("POST", "/api/suggest/start")

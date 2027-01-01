@@ -219,4 +219,32 @@ DEFAULT_PREFS: dict = {
     "backup_days": 2.0,
     "webdav_cache_gb": 50.0,
     "album_export_webdav": "",  # album export into a WebDAV folder (URL; login in st.credentials)    # mirror of WebDAV sources (webdav.py): at most this much
+    "search_auto_embed": True,  # content search (search.py): the worker computes missing image embeddings after a scan (CLIP model present)
+    "sensitive_ocr_min": 0.25,  # sensitive pictures (sensitive.py): CLIP share from which the text check runs
+    "sensitive_clip_suspect": 0.45,
+    "sensitive_clip_certain": 0.7,
+    "sensitive_folder": "",     # ... protected folder (below the root of each source), "" = not set
+    "sensitive_export": False,  # ... marked sensitive pictures still go into album export and library
+    "mqtt_on": False,           # MQTT status for Home Assistant (mqtt.py); off by default
+    "mqtt_host": "",
+    "mqtt_port": 1883,
+    "mqtt_tls": False,
+    "mqtt_prefix": "koalasift",
+    "mqtt_discovery": True,
+    "mqtt_last_ok": 0.0,
+    "mqtt_last_error": "",
+    "map_on": False,            # map view (mapview.py): off until switched on and the notice confirmed
+    "map_ack": False,
+    "map_provider": "osm",      # ... "osm" | "custom"
+    "map_tile_url": "",
+    "map_attribution": "",
+    "map_cache_mb": 200,
+    "map_cache_days": 30,
+    "selfbackup_on": True,      # nightly backup of KoalaSift's own data (selfbackup.py)
+    "selfbackup_time": "03:15",
+    "selfbackup_dir": "",       # ... "" = KS_BACKUP_DIR or data/backups
+    "selfbackup_day": "",
+    "selfbackup_last": 0.0,
+    "selfbackup_last_error": "",
+    "tour_done": False,         # first-start tour seen or skipped
 }

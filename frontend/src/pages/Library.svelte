@@ -195,6 +195,8 @@
             <div><b>{num(preview.counts.opts_skipped)}</b><span>{t('exportopts.k_skipped')}</span></div>
           {/if}
         </div>
+        {#if preview.counts.sensitive}<p class="small warn" data-testid="plan-sensitive">{t('sensitive.export_note', { n: num(preview.counts.sensitive) })}
+          <a href="#/suggestions?cat=sensitive">{t('sensitive.to_list')}</a></p>{/if}
         {#if preview.export_opts && preview.export_opts.preset !== 'original'}<p class="small" data-testid="plan-options">{t('exportopts.active', { p: t('exportopts.preset_' + preview.export_opts.preset) })}</p>{/if}
         {#if !preview.enough_space}<Why text={t('library.no_space_hint')} testid="plan-space" />{/if}
         <h3>{t('library.p_structure')}</h3>

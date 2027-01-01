@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (c) 2026 szillm
+# Optional: store KoalaSift's own nightly backup (databases, settings, journal) outside the data
+# folder, e.g. on a disk or share that is itself backed up. Enable in .env, together with the other
+# compose files you use:
+#   COMPOSE_FILE=compose.split.yaml:compose.split.backup.yaml
+#   KS_BACKUP_HOST_PATH=/path/on/the/host/koalasift-backups
+# The folder must exist on the host and be writable for PUID/PGID; it is not created automatically.
+services:
+  app:
+    environment:
+      KS_BACKUP_DIR: /backups
+    volumes:
+      - type: bind
+        source: ${KS_BACKUP_HOST_PATH:?set KS_BACKUP_HOST_PATH in .env}
+        target: /backups
+        bind: { create_host_path: false }
+  worker:
+    environment:
+      KS_BACKUP_DIR: /backups
+    volumes:
+      - type: bind
+        source: ${KS_BACKUP_HOST_PATH:?set KS_BACKUP_HOST_PATH in .env}
+        target: /backups
+        bind: { create_host_path: false }

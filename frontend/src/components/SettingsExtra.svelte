@@ -41,14 +41,14 @@
 </script>
 
 {#if p}
-  <section class="card block" data-testid="settings-autoscan">
+  <section class="card settings-section" data-testid="settings-autoscan">
     <h2>{t('autoscan.title')}</h2>
     <label class="row"><input type="checkbox" checked={p.auto_scan} onchange={(e) => save({ auto_scan: e.currentTarget.checked })} data-testid="autoscan-on" />{t('autoscan.on')}</label>
     <label class="field">{t('autoscan.time')}<input type="time" value={p.auto_scan_time} onchange={(e) => save({ auto_scan_time: e.currentTarget.value })} data-testid="autoscan-time" /></label>
     <div class="small muted">{t('autoscan.hint')}</div>
     {#if p.auto_scan_last}<div class="small muted" data-testid="autoscan-last">{t('autoscan.last', { day: p.auto_scan_last })}</div>{/if}
   </section>
-  <section class="card block" data-testid="settings-updates">
+  <section class="card settings-section" data-testid="settings-updates">
     <h2>{t('updates.title')}</h2>
     <label class="row"><input type="checkbox" checked={p.update_check === 'on'} onchange={(e) => save({ update_check: e.currentTarget.checked ? 'on' : 'off' })} data-testid="updates-on" />{t('updates.on')}</label>
     <div class="small muted">{t('updates.hint')}</div>
@@ -65,7 +65,7 @@
   </section>
 {/if}
 {#if bk}
-  <section class="card block" data-testid="settings-backup">
+  <section class="card settings-section" data-testid="settings-backup">
     <h2>{t('backup.title')}</h2>
     <div class="small muted">{t('backup.hint')}</div>
     <label class="field">{t('backup.kind')}

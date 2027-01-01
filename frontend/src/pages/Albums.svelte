@@ -387,6 +387,8 @@
             · {t('export.p_unchanged', { n: num(eplan.counts.unchanged) })}
             {#if eplan.counts.deleted || eplan.counts.modified} · {t('export.p_respected', { d: num(eplan.counts.deleted), m: num(eplan.counts.modified) })}{/if}</div>
           {#if !eplan.enough_space}<div class="err small">{t('export.no_space')}</div>{/if}
+          {#if eplan.counts.sensitive}<div class="small warn" data-testid="export-plan-sensitive">{t('sensitive.export_note', { n: num(eplan.counts.sensitive) })}
+            <a href="#/suggestions?cat=sensitive">{t('sensitive.to_list')}</a></div>{/if}
           {#if eplan.counts.converted || eplan.counts.opts_skipped}<div class="small" data-testid="export-plan-converted">
             {t('exportopts.p_converted', { n: num(eplan.counts.converted) })}{#if eplan.counts.opts_skipped} · {t('exportopts.p_skipped', { n: num(eplan.counts.opts_skipped) })}{/if}</div>{/if}
           {#if eplan.counts.companions || eplan.counts.conflicts}<div class="small">

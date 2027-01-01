@@ -101,6 +101,12 @@ CREATE TABLE IF NOT EXISTS ai_scan (
     error TEXT
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS ai_text (prompt TEXT PRIMARY KEY, emb BLOB) WITHOUT ROWID;
+-- sensitive pictures (sensitive.py): only hit counts of the text check, never the text
+CREATE TABLE IF NOT EXISTS sensitive_scan (
+    sha TEXT PRIMARY KEY, ver INTEGER, at REAL,
+    hits TEXT,                          -- JSON {"hits": {category: n}, "strong": {category: n}}
+    error TEXT
+) WITHOUT ROWID;
 
 -- events (module "Organize"): computed from the index, rebuilt by the job "events"
 CREATE TABLE IF NOT EXISTS events (
@@ -352,6 +358,12 @@ CREATE TABLE IF NOT EXISTS st.date_fixes (     -- corrected capture dates, see d
     how TEXT,                               -- name | shift | set
     at REAL,
     action_id INTEGER                       -- "redate" action if the original's mtime was set
+);
+CREATE TABLE IF NOT EXISTS st.sensitive (       -- decisions on sensitive pictures, by content (sensitive.py)
+    sha TEXT PRIMARY KEY,
+    state TEXT NOT NULL,                    -- sensitive | not
+    cat TEXT,
+    at REAL
 );
 CREATE TABLE IF NOT EXISTS st.stats_history (   -- one snapshot of the statistics per day, see stats.py
     day TEXT PRIMARY KEY,

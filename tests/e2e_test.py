@@ -541,6 +541,8 @@ def main():
     check("remove-user command: setup page is back", p.returncode == 0 and req("GET", "/api/setup")["needed"] is True, p.stdout + p.stderr)
     code, _, _ = raw_post("/api/setup", {"username": USER, "password": PASS, "password2": PASS}, use_jar=True)
     check("setup works again after remove-user (index and decisions kept)", code == 200 and req("GET", "/api/stats")["images"] > 0)
+    # the first-start tour is tested in ui_help; the other browser tests start without it
+    req("PUT", "/api/prefs", {"tour_done": True})
 
     # brute force brake: 10 failures per IP within 5 minutes (keep this last)
     codes = [raw_post("/api/login", {"username": USER, "password": f"falsch{i}"})[0] for i in range(10)]

@@ -15,6 +15,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_
 ENV KS_MODE=all KS_LIBRARY_ROOT=/photos KS_DATA_DIR=/data
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libimage-exiftool-perl openssh-client ffmpeg \
+    tesseract-ocr tesseract-ocr-deu tesseract-ocr-eng \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY backend/requirements.txt ./

@@ -11,13 +11,13 @@
   import { MODES, setWorkMode } from '../lib/workmode.js'
 
   let { ontogglenav } = $props()
-  let q = $state(route.page === 'folder' ? route.params.q || '' : '')
+  let q = $state(route.page === 'folder' || route.page === 'search' ? route.params.q || '' : '')
   const dry = $derived(app.me?.dry_run)
   const wm = $derived(app.me?.work_mode || 'cleanup')
 
   function search(e) {
     e.preventDefault()
-    if (q.trim().length >= 2) go('folder', { q: q.trim() })
+    if (q.trim().length >= 2) go('search', { q: q.trim() })     // content search, with a link to the file names
   }
   async function logout() {
     await api.post('/api/logout')
@@ -29,7 +29,7 @@
   <button class="icon-btn menu" onclick={ontogglenav} aria-label={t('top.menu')}><Icon name="menu" /></button>
   <form class="search" onsubmit={search}>
     <Icon name="search" size={18} />
-    <input type="search" placeholder={t('top.search')} bind:value={q} />
+    <input type="search" placeholder={t('top.search')} bind:value={q} data-testid="top-search" />
   </form>
   <div class="spacer"></div>
   <SourceFilter />

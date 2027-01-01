@@ -37,7 +37,7 @@ def run_job(kind, path):
     t0 = time.time()
     time.sleep(1)
     while time.time() - t0 < 1800:
-        j = req("GET", "/api/jobs/current")["job"]
+        j = req("GET", f"/api/jobs/current?kind={kind}")["job"]
         if j and j["kind"] == kind and j["status"] in ("done", "cancelled", "error", "interrupted"):
             return j
         time.sleep(1)

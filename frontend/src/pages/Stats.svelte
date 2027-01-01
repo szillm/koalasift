@@ -5,7 +5,7 @@
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, confirmDialog, toast } from '../lib/state.svelte.js'
-  import { bytes, num } from '../lib/format.js'
+  import { bytes, num, tsToDateTime } from '../lib/format.js'
   import Icon from '../components/Icon.svelte'
 
   let s = $state(null)
@@ -21,6 +21,25 @@
       const r = await api.post('/api/statistics/clear-cache', {})
       toast(t('stats.cleared', { size: bytes(r.freed) }), { kind: 'success' })
       load(true)
+    } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+  // index upkeep: entries whose file is gone (checked on demand), own data backup
+  let orph = $state(null)
+  let checkingO = $state(false)
+  let sb = $state(null)
+  $effect(() => { app.dataVersion; api.get('/api/selfbackup').then((r) => (sb = r)).catch(() => {}) })
+  async function checkOrphans() {
+    checkingO = true
+    try { orph = await api.get('/api/orphans') } catch (e) { toast(e.message, { kind: 'error' }) } finally { checkingO = false }
+  }
+  async function cleanOrphans() {
+    const ok = await confirmDialog(t('stats.orph_clean'), t('stats.orph_confirm', { n: num(orph.n) }), { okLabel: t('stats.orph_clean') })
+    if (!ok) return
+    try {
+      const r = await api.post('/api/orphans/clean', {})
+      toast(t('stats.orph_done', { n: num(r.marked) }), { kind: 'success' })
+      orph = null
+      app.dataVersion++
     } catch (e) { toast(e.message, { kind: 'error' }) }
   }
   // history: small bars for the files and of what was sorted out
@@ -68,6 +87,24 @@
             <div class="bar" style={`height:${Math.max(2, (h.files / hmax) * 100)}%`} title={`${h.day}: ${num(h.files)} · ${t('stats.moved')} ${num(h.moved)}`}></div>
           {/each}
         </div>
+      {/if}
+    </section>
+    <section class="card block" data-testid="stats-upkeep">
+      <h2>{t('stats.upkeep')}</h2>
+      <div class="small muted">{t('stats.orph_hint')}</div>
+      {#if orph}
+        <div data-testid="stats-orphans"><b>{t('stats.orph_n', { n: num(orph.n) })}</b>
+          {#each Object.entries(orph.per_source) as [name, n]}<span class="small muted"> · {name}: {num(n)}</span>{/each}
+          {#if !orph.complete}<span class="small muted"> · {t('stats.orph_partial')}</span>{/if}</div>
+        <div class="small muted">{t('stats.orph_counts', { p: num(orph.counts.present), m: num(orph.counts.missing), v: num(orph.counts.moved) })}</div>
+      {/if}
+      <div class="row">
+        <button class="btn" onclick={checkOrphans} disabled={checkingO} data-testid="stats-orph-check">{checkingO ? t('common.loading') : t('stats.orph_check')}</button>
+        {#if orph?.n}<button class="btn primary" onclick={cleanOrphans} data-testid="stats-orph-clean">{t('stats.orph_clean')}</button>{/if}
+      </div>
+      {#if sb}
+        <div class="small" data-testid="stats-own-backup">{t('stats.own_backup')}: {sb.last ? tsToDateTime(sb.last) : t('stats.own_backup_none')}
+          · <a href="#/diagnose">{t('nav.diagnose')}</a></div>
       {/if}
     </section>
     <section class="card block" data-testid="stats-install">

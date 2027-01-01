@@ -393,7 +393,10 @@ def plan(con=None, samples: int = 40) -> dict:
     from . import exportopts as EO
     nm = lib["naming"]
     eo = lib["export_opts"]
-    inc = [cat.files[it["id"]] for it in sel["items"] if it["decision"] == "include"]
+    from . import sensitive
+    hidden = sensitive.excluded_shas(con)        # marked sensitive: no new copies (unless allowed)
+    n_sensitive = 0
+    inc = [cat.files[it["id"]] for it in sel["items"] if it["decision"] == "include" and cat.files[it["id"]]["sha256"] not in hidden]
     nums = NM.numbers(inc, nm) if not NM.is_original(nm) else {}
     for it in sel["items"]:
         if it["decision"] != "include":
@@ -415,6 +418,9 @@ def plan(con=None, samples: int = 40) -> dict:
             if st == "ok":
                 updates.append({"id": old["id"], "file_id": f["id"], "src": f["path"], "sha": f["sha256"],
                                 "rel": old["rel"], "size": EO.estimate(f, eo), "fx": EO.fx(f)})
+            continue
+        if f["sha256"] in hidden:
+            n_sensitive += 1
             continue
         ev = ev_of.get(f["sha256"])
         when = (f.get("taken_at") or "")[:10]
@@ -456,7 +462,7 @@ def plan(con=None, samples: int = 40) -> dict:
                        "videos": sum(1 for n in new if n["media"] == "video"),
                        "companions": sum(len(n["companions"]) for n in new),
                        "converted": sum(1 for n in new if n["converted"]),
-                       "opts_skipped": sum(1 for n in new if n["opts_skipped"])},
+                       "opts_skipped": sum(1 for n in new if n["opts_skipped"]), "sensitive": n_sensitive},
             "export_opts": eo,
             "bytes": need, "free": free, "enough_space": free is None or free > need * 1.05 + 50 * 1024 * 1024,
             "sample": [n["rel"] for n in new[:samples]], "folders": [{"folder": k or "/", "n": v} for k, v in tree],

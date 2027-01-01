@@ -59,7 +59,9 @@ def run(page, aid, binned):
     page.wait_for_selector('[data-testid="inbox-count"]')
     check("navigation: 'X neu' at the inbox", page.locator('[data-testid="inbox-count"]').inner_text().strip() == f"{n:,}".replace(",", ".") + " neu",
           page.locator('[data-testid="inbox-count"]').inner_text())
-    check("navigation: planned areas shown as 'Demnächst'", all(page.locator(f'[data-testid="nav-soon-{k}"]').count() == 1 for k in ("map", "immich", "icloud")))
+    check("navigation: planned areas shown as 'Demnächst' (the map is a real page now)",
+          all(page.locator(f'[data-testid="nav-soon-{k}"]').count() == 1 for k in ("immich", "icloud"))
+          and page.locator('[data-testid="nav-soon-map"]').count() == 0 and page.locator('[data-testid="nav-map"]').count() == 1)
     check("navigation: statistics entry", page.locator('[data-testid="nav-stats"]').count() == 1)
     page.wait_for_selector('[data-testid="dash-inbox-n"]')
     page.wait_for_function("() => !document.querySelector('[data-testid=dash-inbox-n]').textContent.includes('…')")
