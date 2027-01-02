@@ -149,22 +149,53 @@ def main():
             cand = next((c for c in cands if c["path"].startswith(nc_prefix + "/")), None)
         check("setup: broken archive picture with an intact copy", cand is not None)
         if cand:
+            # the replace dialog in an archive source explains that replacing is rarely needed there
+            page.goto(U.URL + "/#/broken")
+            page.wait_for_selector(".list .item")
+            settle(page, 800)
+            item = page.locator(".list .item", has_text=ARCH).first
+            if item.count():
+                kept0 = api(page, "GET", "/api/cleanup/replaced")["count"]
+                item.click()
+                page.wait_for_selector('[data-testid="replace-btn"]')
+                page.click('[data-testid="replace-btn"]')
+                page.wait_for_selector(".modal")
+                settle(page, 400)
+                txt = page.inner_text(".modal")
+                check("replace dialog in an archive source: note that replacing is rarely needed",
+                      "In diesem Modus ist Ersetzen meist nicht nötig" in txt and "zusätzliche identische Datei" in txt, txt[:300])
+                U.shot(page, "26-replace-note")
+                page.locator(".modal button.btn:not(.danger):not(.primary)").first.click()
+                settle(page, 400)
+                check("replace dialog: cancel replaces nothing",
+                      api(page, "GET", "/api/cleanup/replaced")["count"] == kept0)
+                page.keyboard.press("Escape")
+            else:
+                check("broken list shows the archive picture", False)
             api(page, "PUT", "/api/prefs", {"dry_run": False, "first_write_ack": True})
             try:
                 api(page, "POST", "/api/actions/replace", {"broken_id": bad["id"], "candidate_id": cand["id"], "confirm_unsure": True})
                 page.goto(U.URL + "/#/cleanup")
                 page.reload()
                 page.wait_for_selector('[data-testid="archive-backups"]', timeout=10000)
-                sec = page.locator('[data-testid="archive-backups"]')
-                check("cleanup page: own section for originals kept from archives",
-                      "Archiv bewahren" in sec.inner_text() and sec.locator('[data-testid="archive-backup"]').count() == 1, sec.inner_text()[:300])
+                sec = page.locator('[data-testid="archive-group"]', has_text=ARCH).first
+                whole = page.locator('[data-testid="archive-backups"]')
+                check("cleanup page: section 'Ersetzte Originale' grouped by source, with path, date, size, copy, place",
+                      "Ersetzte Originale" in whole.inner_text() and sec.locator('[data-testid="archive-backup"]').count() == 1
+                      and "Ersetzt durch" in sec.inner_text() and ".koalasift/replaced/" in sec.inner_text(), sec.inner_text()[:300])
+                check("cleanup page: total size on the sources shown", "Belegt auf den Quellen" in page.inner_text('[data-testid="archive-total"]'))
+                check("cleanup page: connected source not marked offline", sec.locator('[data-testid="archive-offline"]').count() == 0)
+                sec = page.locator('[data-testid="archive-group"]', has_text=ARCH).first
+                check("cleanup page: delete for good offered", sec.locator('[data-testid="archive-delete"]').count() == 1)
+                check("cleanup page: retention 'forever' by default", page.input_value('[data-testid="archive-keep"]') == "0")
                 U.shot(page, "26-cleanup-archive")
                 sec.locator('[data-testid="archive-restore"]').click()
                 page.locator('.modal button.btn.danger').click()
                 settle(page, 1500)
-                check("cleanup page: original restored, section gone", page.locator('[data-testid="archive-backups"]').count() == 0)
-                left = api(page, "GET", "/api/cleanup/replaced")["items"]
-                check("cleanup page: nothing kept any more", not left, str(left)[:200])
+                check("cleanup page: original restored, the group of the archive is gone",
+                      page.locator('[data-testid="archive-group"]', has_text=ARCH).count() == 0)
+                left = [g for g in api(page, "GET", "/api/cleanup/replaced")["groups"] if g["name"] == ARCH]
+                check("cleanup page: nothing kept any more for the archive", not left, str(left)[:200])
             finally:
                 api(page, "PUT", "/api/prefs", {"dry_run": True})
         return finish(browser, errors)

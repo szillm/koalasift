@@ -6,7 +6,7 @@
   // to another computer (with its switch or state). Also: restart the tour, shortcut overview.
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
-  import { app } from '../lib/state.svelte.js'
+  import { app, cleanupDir } from '../lib/state.svelte.js'
   import { route } from '../lib/router.svelte.js'
   import { tsToDateTime } from '../lib/format.js'
   import Icon from '../components/Icon.svelte'
@@ -73,6 +73,20 @@
     <h2>{t('help.models_title')}</h2>
     <ul>{#each ['faces', 'clip', 'ocr', 'geo'] as m}<li><b>{t('help.model_' + m)}</b> – {t('help.model_' + m + '_text')}</li>{/each}</ul>
     <p class="small muted">{t('help.models_local')}</p>
+  </section>
+
+  <section class="card block" id="help-analysis" data-testid="help-analysis">
+    <h2>{t('help.analysis_title')}</h2>
+    <p>{t('help.analysis_intro')}</p>
+    <ul>{#each ['base', 'exact', 'similar', 'broken', 'failed', 'junk', 'sensitive', 'ocr', 'faces', 'clip', 'places', 'dates', 'video'] as a}
+      <li><b>{t('analysis.name.' + a)}</b> – {t('analysis.desc.' + a)}</li>{/each}</ul>
+    <ul>{#each [1, 2, 3, 4] as i}<li>{t('help.analysis_' + i)}</li>{/each}</ul>
+    <p class="small"><a href="#/settings?analysis=base">{t('analysis.to_settings')}</a></p>
+  </section>
+
+  <section class="card block" id="help-replace" data-testid="help-replace">
+    <h2>{t('help.replace_title')}</h2>
+    <ul>{#each ['cleanup', 'preserve', 'undo', 'keep'] as k}<li>{t('help.replace_' + k, { c: cleanupDir() })}</li>{/each}</ul>
   </section>
 
   <section class="card block" id="help-learn" data-testid="help-learn">

@@ -192,9 +192,10 @@ def run():
     check("replace across drives: content of the copy at the original place", after["sha256"] == copy["sha256"], str(r)[:200])
     check("replace across drives: the copy stays on the drive (copied, not moved)",
           os.path.isfile(os.path.join(MEDIA, "usb1", "Sicherung", f"copy_{cand['name']}")))
-    rel_b = b["path"][len(E.U) + 1:]
-    moved = f"{E.U}/{cdir(E.U)}/{E.TODAY}/{rel_b}"
-    check("replace across drives: broken original in _Aufräumen of its own source", E.stat(moved) != "", moved)
+    kept = next((i for g in req("GET", "/api/cleanup/replaced")["groups"] for i in g["items"] if i["path"] == b["path"]), None)
+    moved = f"{E.U}/{kept['where']}" if kept else ""
+    check("replace across drives: broken original kept in .koalasift/replaced of its own source",
+          moved.startswith(f"{E.U}/.koalasift/replaced/") and E.stat(moved) != "", moved)
     check("replace across drives: owner and mode of the Nextcloud file kept (33:0)",
           E.stat(b["path"]).split(":")[:2] == ["33", "0"] and E.stat(b["path"]).split(":")[2] == before.split(":")[2], E.stat(b["path"]))
     occ = req("GET", "/api/occ")

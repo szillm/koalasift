@@ -161,6 +161,24 @@ def main():
                 check(f"EN {name}: media filter 'All / Photos / Videos' in the header", mf.count() == 1
                       and all(w in mf.inner_text() for w in ("All", "Photos", "Videos")), mf.inner_text() if mf.count() else "missing")
 
+        # the scan dialog (0.17): analyses of the run, time and memory
+        page.goto(U.URL + "/#/folders")
+        page.wait_for_selector('[data-testid="scan-start"]')
+        settle(page, 800)
+        if page.is_enabled('[data-testid="scan-start"]'):
+            page.click('[data-testid="scan-start"]')
+            page.wait_for_selector('[data-testid="scan-dialog-sum"]')
+            settle(page, 600)
+            text = page.inner_text('[data-testid="scan-dialog"]')
+            for tok in tokens:
+                if len(tok) >= 2:
+                    text = text.replace(tok, " ")
+            keys = sorted({m.group(0) for m in key_rx.finditer(text)})
+            german = sorted({m.group(0) for m in german_rx.finditer(text)})
+            umlauts = re.findall(r"\S*[äöüßÄÖÜ]\S*", text)
+            check("EN scan dialog: no untranslated keys", not keys, str(keys[:8]))
+            check("EN scan dialog: no German text", not german and not umlauts, str((german[:8], umlauts[:5])))
+            page.locator('[data-testid="scan-dialog"] button.btn:not(.primary)').first.click()
         if tmp_album:
             page.evaluate("async (i) => fetch('/api/albums/' + i, {method: 'DELETE', headers: {'X-KoalaSift': '1'}})", tmp_album)
         page.goto(U.URL + "/#/settings")

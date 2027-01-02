@@ -75,7 +75,15 @@ def main():
         check("wizard: the chosen mode becomes the work mode (header)", me.get("work_mode") == "preserve", str(me.get("work_mode")))
         U.shot(page, "wizard-3-dryrun")
         page.click('[data-testid="wizard-next"]')
-        page.wait_for_timeout(500)
+        page.wait_for_selector('[data-testid="wizard-step"][data-step="analysis"]', timeout=5000)
+        page.wait_for_selector('[data-testid="wizard-analysis-video"]', timeout=5000)
+        check("wizard: analyses preset 'recommended' (all but video)",
+              page.is_checked('[data-testid="wizard-analysis-faces"]') and not page.is_checked('[data-testid="wizard-analysis-video"]'))
+        check("wizard: privacy note at sensitive content and OCR",
+              page.locator('[data-testid="wizard-privacy-sensitive"]').count() == 1 and page.locator('[data-testid="wizard-privacy-ocr"]').count() == 1)
+        U.shot(page, "wizard-3b-analysis")
+        page.click('[data-testid="wizard-next"]')
+        page.wait_for_selector('[data-testid="wizard-step"][data-step="flow"]', timeout=5000)
         check("wizard: workflow step", step() == "flow")
         U.shot(page, "wizard-4-flow")
         page.click('[data-testid="wizard-finish"]')

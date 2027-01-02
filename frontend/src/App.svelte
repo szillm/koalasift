@@ -47,6 +47,8 @@
   import { go } from './lib/router.svelte.js'
   import Wizard from './components/Wizard.svelte'
   import BottomNav from './components/BottomNav.svelte'
+  import AnalysisOff from './components/AnalysisOff.svelte'
+  import { pageOff } from './lib/analysis.js'
   import { view, isPhoneView } from './lib/viewmode.svelte.js'
 
   const pages = {
@@ -178,7 +180,13 @@
           <Wizard ondone={() => (showWizard = false)} />
         {:else}
           {#key route.page}
-            <Page />
+            {@const off = pageOff(route.page)}
+            {#if off}
+              <div class="page"><div class="page-head"><h1>{t('nav.' + (route.page === 'person' ? 'people' : route.page))}</h1></div>
+                <AnalysisOff id={off} /></div>
+            {:else}
+              <Page />
+            {/if}
           {/key}
         {/if}
       </div>

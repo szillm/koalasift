@@ -65,7 +65,7 @@ def prepare(a: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(x.transpose(0, 3, 1, 2), np.float32)
 
 
-def run(con, job) -> int:
+def run(con, job, flt=None) -> int:
     from . import classify
     from .db import get_prefs, tx
     from .paths import abs_path
@@ -73,7 +73,7 @@ def run(con, job) -> int:
         raise RuntimeError(M("worker.clip_models_missing"))
     prefs = get_prefs(con)
     step = step_of(prefs)
-    items = todo(con)
+    items = [it for it in todo(con) if flt is None or flt(it[1])]
     job.update(force=True, phase=M("videoframes.phase"), total=len(items), done=0, errors=0,
                message=M("videoframes.todo", n=len(items)))
     clip = classify._Clip.get()

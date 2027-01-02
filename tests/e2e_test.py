@@ -239,6 +239,13 @@ def main():
     stored = sh(APP, "cat /data/state/auth.json")
     check("only an argon2 hash is stored", "$argon2id$" in stored and PASS not in stored)
     check("logged in after setup", req("GET", "/api/me")["user"] == USER)
+    # analyses of a new installation: the preset "recommended" (all but the video analysis). The
+    # suites after this one also cover videos, so the video analysis is switched on here.
+    an = {p["id"]: p["on"] for p in req("GET", "/api/analysis")["parts"]}
+    check("new installation: all analyses on except the video analysis",
+          an.get("video") is False and all(v for k, v in an.items() if k != "video"), json.dumps(an))
+    r = req("PUT", "/api/analysis", {"id": "video", "on": True})
+    check("video analysis switched on for the following suites", {p["id"]: p["on"] for p in r["parts"]}["video"] is True)
 
     # ---- login
     code, _, _ = raw_post("/api/login", {"username": USER, "password": PASS + "x"})
@@ -378,10 +385,14 @@ def main():
     cand = trunc["best"]
     b_sha, b_stat, c_sha = sha(trunc["path"]), stat(trunc["path"]), sha(cand["path"])
     r = req("POST", "/api/actions/replace", {"broken_id": trunc["id"], "candidate_id": cand["id"]})
-    moved_to = r["plan"]["broken_to"]
+    kept = next((i for g in req("GET", "/api/cleanup/replaced")["groups"] for i in g["items"]
+                 if i["path"] == trunc["path"]), None)
+    moved_to = f"{U}/{kept['where']}" if kept else ""
     check("replace: original path now has the healthy content", sha(trunc["path"]) == c_sha)
     check("replace: keeps original file name/owner/mode", stat(trunc["path"]) == b_stat, f"{stat(trunc['path'])} vs {b_stat}")
-    check("replace: broken file in _Aufräumen", sha(moved_to) == b_sha, moved_to)
+    check("replace: broken file kept on the source in .koalasift/replaced (not the cleanup folder)",
+          r["plan"]["broken_to"] is None and moved_to.startswith(f"{U}/.koalasift/replaced/") and sha(moved_to) == b_sha, moved_to)
+    check("replace: kept original listed under Aufräumen -> Ersetzte Originale", kept and kept["online"] and kept["present"])
     check("replace: backup copy still exists", sha(cand["path"]) == c_sha)
     exif_ok = sh(APP, f'exiftool -s3 -DateTimeOriginal "/library/{trunc["path"]}"')
     check("replace: EXIF preserved", bool(exif_ok), exif_ok)

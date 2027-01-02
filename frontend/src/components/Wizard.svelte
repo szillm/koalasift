@@ -14,7 +14,23 @@
   import SourceMode from './SourceMode.svelte'
 
   let { ondone } = $props()
-  const STEPS = ['welcome', 'source', 'dryrun', 'flow']
+  const STEPS = ['welcome', 'source', 'dryrun', 'analysis', 'flow']
+  // which analyses run: preset "recommended" (everything except the video analysis)
+  let parts = $state([])
+  let chosen = $state({})
+  let preset = {}
+  api.get('/api/analysis').then((r) => { parts = r.parts.filter((p) => !p.always); preset = r.recommended; chosen = { ...r.recommended } }).catch(() => {})
+  function pick(p, on) {
+    const c = { ...chosen, [p.id]: on }
+    // what it needs comes on along, what needs it goes off along
+    const walk = (ids, v) => ids.forEach((i) => { if (c[i] !== v) { c[i] = v; const q = parts.find((x) => x.id === i); if (q) walk(v ? q.deps : q.needed_by, v) } })
+    walk(on ? p.deps : p.needed_by, on)
+    chosen = c
+  }
+  const isPreset = $derived(parts.length > 0 && parts.every((p) => !!chosen[p.id] === !!preset[p.id]))
+  async function saveParts() {
+    try { await api.put('/api/analysis', { all: chosen }); step = 4 } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
   let step = $state(0)
   let updates = $state(true)       // notice about new versions (asked on a new installation)
   let autoScan = $state(app.me?.auto_scan ?? true)   // scheduled scan for the inbox
@@ -138,6 +154,29 @@
         <button class="btn primary" onclick={() => (step = 3)} data-testid="wizard-next">{t('common.next')}</button>
       </div>
 
+    {:else if step === 3}
+      <h2>{t('wizard.analysis_title')}</h2>
+      <p>{t('wizard.analysis_text')}</p>
+      <div class="row wrap">
+        <button class="btn small" class:primary={isPreset} onclick={() => (chosen = { ...preset })} data-testid="wizard-analysis-recommended">{t('wizard.analysis_recommended')}</button>
+        {#if isPreset}<span class="small muted">{t('wizard.analysis_is_recommended')}</span>{/if}
+      </div>
+      <div class="aparts">
+        {#each parts as p (p.id)}
+          <label class="row apart">
+            <input type="checkbox" checked={!!chosen[p.id]} onchange={(e) => pick(p, e.currentTarget.checked)} data-testid={`wizard-analysis-${p.id}`} />
+            <span><b>{t('analysis.name.' + p.id)}</b>{#if p.model} <span class="small muted">· {t('analysis.download', { mb: p.mb || '–' })}</span>{/if}<br />
+              <span class="small muted">{t('analysis.desc.' + p.id)}</span>
+              {#if p.privacy}<br /><span class="small privacy" data-testid={`wizard-privacy-${p.id}`}>{t('analysis.privacy')}</span>{/if}</span>
+          </label>
+        {/each}
+      </div>
+      <div class="small muted">{t('wizard.analysis_later')}</div>
+      <div class="end">
+        <button class="btn" onclick={() => (step = 2)}>{t('common.prev')}</button>
+        <button class="btn primary" onclick={saveParts} data-testid="wizard-next">{t('common.next')}</button>
+      </div>
+
     {:else}
       <h2>{t('wizard.flow_title')}</h2>
       <ol class="flow">
@@ -172,6 +211,11 @@
   .ind { margin-left: 26px; }
   .pathrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   .pathrow code { padding: 4px 8px; border-radius: 6px; background: var(--ks-surface); }
+  .aparts { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow: auto; padding-right: 4px; }
+  .apart { align-items: flex-start; }
+  .apart input { margin-top: 3px; }
+  .privacy { color: var(--text-2); }
+  .wrap { flex-wrap: wrap; }
   .note { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; background: var(--ks-surface); }
   .end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
   .err { color: var(--text); background: rgba(220, 60, 60, .12); padding: 6px 10px; border-radius: 8px; }

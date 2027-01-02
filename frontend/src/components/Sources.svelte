@@ -6,7 +6,8 @@
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, cleanupDir, confirmDialog, toast } from '../lib/state.svelte.js'
-  import { num } from '../lib/format.js'
+  import { bytes, num } from '../lib/format.js'
+  import { changeCleanupLocation } from '../lib/cleanuploc.js'
   import Icon from './Icon.svelte'
   import SourceMode from './SourceMode.svelte'
   import Modal from './Modal.svelte'
@@ -24,7 +25,10 @@
   async function refreshMe() { app.me = await api.get('/api/me') }
   function add() { err = ''; edit = { name: '', kind: 'folder', path: '', nc_user: '', role: 'original', writable: true, mode: app.me?.work_mode || 'cleanup' } }
   function change(s) { err = ''; davTest = null; edit = { id: s.id, name: s.name, kind: s.kind, path: s.path, nc_user: s.nc_user || '', role: s.role, writable: s.writable, mode: s.mode || 'cleanup',
-    url: s.url || '', user: s.user || '', password: '' } }
+    url: s.url || '', user: s.user || '', password: '',
+    rmode: s.replaced_dir ? 'own' : 'source', replaced_dir: s.replaced_dir || '', rsame: s.replaced_same_drive !== false,
+    cmode: s.cleanup_setting == null ? 'default' : s.cleanup_setting ? 'own' : 'source', cdir: s.cleanup_setting || '',
+    cset: s.cleanup_setting ?? null, csame: s.cleanup_same_drive !== false } }
   // WebDAV (Nextcloud, other clouds, NAS): URL, user, app password; new ones default to "Bewahren & Sortieren"
   function addDav() { err = ''; davTest = null; edit = { name: '', kind: 'webdav', path: '', url: '', user: '', password: '', role: 'original', writable: true, mode: 'preserve' } }
   let davTest = $state(null)
@@ -41,7 +45,16 @@
   async function save() {
     busy = true; err = ''
     try {
-      if (edit.id) await api.put(`/api/sources/${edit.id}`, edit)
+      if (edit.id) {
+        const body = { ...edit }
+        if (edit.kind !== 'webdav') body.replaced_dir = edit.rmode === 'own' ? (edit.replaced_dir || '').trim() : ''
+        for (const k of ['rmode', 'rsame', 'cmode', 'cdir', 'cset', 'csame']) delete body[k]
+        await api.put(`/api/sources/${edit.id}`, body)
+        if (edit.kind !== 'webdav') {          // cleanup folder: own endpoint (preview, move along or stay)
+          const want = edit.cmode === 'default' ? null : edit.cmode === 'source' ? '' : (edit.cdir || '').trim()
+          if (want !== edit.cset && !(await changeCleanupLocation(edit.id, want))) { busy = false; return }
+        }
+      }
       else await api.post('/api/sources', edit)
       toast(t(edit.id ? 'sources.saved' : 'sources.added', { name: edit.name }), { kind: 'success' })
       edit = null
@@ -50,16 +63,24 @@
     } catch (e) { err = e.message }
     busy = false
   }
+  // "Quelle entfernen": only hide (marks and decisions stay) or delete all data of the source
+  // from KoalaSift's data folder - with a summary first; the files on the source are never touched
+  let rm = $state(null)
   async function remove(s) {
-    const ok = await confirmDialog(t('sources.remove_title', { name: s.name }), t('sources.remove_text', { n: num(s.files), dir: cleanupDir() }),
-      { okLabel: t('sources.remove'), danger: true })
-    if (!ok) return
+    rm = { s, mode: 'hide', plan: null, central: false, busy: false }
+    try { rm.plan = await api.get(`/api/sources/${s.id}/purge-plan`) } catch (e) { toast(e.message, { kind: 'error' }) }
+  }
+  async function doRemove() {
+    const s = rm.s
+    rm.busy = true
     try {
-      await api.del(`/api/sources/${s.id}`)
-      toast(t('sources.removed', { name: s.name }), { kind: 'success' })
+      const q = rm.mode === 'purge' ? `?purge=true&confirm=true${rm.central ? '&central=true' : ''}` : ''
+      const r = await api.del(`/api/sources/${s.id}${q}`)
+      toast(rm.mode === 'purge' ? t('sources.purged', { name: s.name, size: bytes(r.bytes_freed || 0) }) : t('sources.removed', { name: s.name }), { kind: 'success' })
+      rm = null
       await refreshMe()
       app.dataVersion++
-    } catch (e) { toast(e.message, { kind: 'error' }) }
+    } catch (e) { toast(e.message, { kind: 'error' }); rm.busy = false }
   }
   let ncSeen = $state(false)     // Nextcloud type only offered for a folder that looks like one
   function picked(at) {
@@ -105,6 +126,39 @@
     <div class="small muted">{t('sources.areas_hint', { roots: data.allowed_roots.join(', ') })}</div>
   {/if}
 </section>
+
+{#if rm}
+  <Modal title={t('sources.remove_title', { name: rm.s.name })} onclose={() => (rm = null)}>
+    <div class="rmbox" data-testid="source-remove-dialog">
+      <label class="row top"><input type="radio" bind:group={rm.mode} value="hide" data-testid="source-remove-hide" />
+        <span><b>{t('sources.remove_hide')}</b><br /><span class="small muted">{t('sources.remove_text', { n: num(rm.s.files), dir: cleanupDir() })}</span></span></label>
+      <label class="row top"><input type="radio" bind:group={rm.mode} value="purge" data-testid="source-remove-purge" />
+        <span><b>{t('sources.remove_purge')}</b><br /><span class="small muted">{t('sources.remove_purge_text')}</span></span></label>
+      {#if rm.mode === 'purge'}
+        {#if rm.plan}
+          <ul class="small" data-testid="source-purge-plan">
+            <li>{t('sources.purge_files', { n: num(rm.plan.files) })}</li>
+            <li>{t('sources.purge_cache', { n: num(rm.plan.cache_files), size: bytes(rm.plan.cache_bytes) })}</li>
+            <li>{t('sources.purge_faces', { n: num(rm.plan.faces), p: num(rm.plan.persons_only) })}</li>
+            <li>{t('sources.purge_log', { n: num(rm.plan.actions), j: num(rm.plan.journal_lines) })}</li>
+            {#if rm.plan.exported_copies}<li data-testid="source-purge-copies">{t('sources.purge_copies', { n: num(rm.plan.exported_copies) })}</li>{/if}
+          </ul>
+          {#if rm.plan.central_files}
+            <label class="row"><input type="checkbox" bind:checked={rm.central} data-testid="source-purge-central" />
+              {t('sources.purge_central', { n: num(rm.plan.central_files), size: bytes(rm.plan.central_bytes) })}</label>
+          {/if}
+          {#if !rm.plan.online}<p class="small muted">{t('sources.purge_offline')}</p>{/if}
+          <p class="small warn" data-testid="source-purge-backups">{t('sources.purge_backups', { n: num(rm.plan.backups) })}</p>
+        {:else}<p class="small muted">…</p>{/if}
+      {/if}
+      <div class="row end">
+        <button class="btn" onclick={() => (rm = null)}>{t('common.cancel')}</button>
+        <button class="btn danger" disabled={rm.busy || (rm.mode === 'purge' && !rm.plan)} onclick={doRemove} data-testid="source-remove-ok">
+          {rm.mode === 'purge' ? t('sources.remove_purge_ok') : t('sources.remove')}</button>
+      </div>
+    </div>
+  </Modal>
+{/if}
 
 {#if edit}
   <Modal title={edit.id ? t('sources.edit_title') : t('sources.add_title')} onclose={() => (edit = null)}>
@@ -159,6 +213,32 @@
       <label class="row"><input type="checkbox" bind:checked={edit.writable} data-testid="source-writable" />{t('sources.writable')}</label>
       {#if edit.mode === 'preserve' && edit.writable}<div class="small muted" data-testid="source-preserve-replace">{t('preserve.writable_hint')}</div>{/if}
       {#if !edit.id && edit.kind === 'folder' && edit.writable && edit.mode === 'cleanup'}<div class="small muted">{t('sources.id_file_hint')}</div>{/if}
+      {#if edit.id && edit.kind !== 'webdav' && edit.writable}
+        <fieldset class="rdir" data-testid="source-storage">
+          <legend>{t('storage.title')}</legend>
+          {#if edit.mode === 'cleanup'}
+          <b class="small">{t('storage.cleanup_here')}</b>
+          <label class="row"><input type="radio" bind:group={edit.cmode} value="default" data-testid="source-cleanup-default" />{t('storage.follow_default')}</label>
+          <label class="row"><input type="radio" bind:group={edit.cmode} value="source" data-testid="source-cleanup-source" />{t('storage.on_source', { dir: cleanupDir() })}</label>
+          <label class="row"><input type="radio" bind:group={edit.cmode} value="own" data-testid="source-cleanup-own" />{t('storage.central')}</label>
+          {#if edit.cmode === 'own'}
+            <input class="input" bind:value={edit.cdir} placeholder="/media/…" data-testid="source-cleanup-dir" />
+            <span class="small muted">{t('storage.central_hint')}</span>
+            {#if edit.kind === 'nextcloud'}<span class="small warn" data-testid="source-cleanup-nc">{t('storage.nc_hint')}</span>
+            {:else}<span class="small warn" data-testid="source-cleanup-foreign">{t('storage.foreign_hint')}</span>{/if}
+            {#if edit.cdir && !edit.csame}<span class="small muted">{t('storage.slow_hint')}</span>{/if}
+          {/if}
+          {/if}
+          <b class="small" data-testid="source-replaced">{t('sources.replaced_where')}</b>
+          <label class="row"><input type="radio" bind:group={edit.rmode} value="source" data-testid="source-replaced-source" />{t('sources.replaced_on_source')}</label>
+          <label class="row"><input type="radio" bind:group={edit.rmode} value="own" data-testid="source-replaced-own" />{t('sources.replaced_own')}</label>
+          {#if edit.rmode === 'own'}
+            <input class="input" bind:value={edit.replaced_dir} placeholder="/media/…" data-testid="source-replaced-dir" />
+            <span class="small muted">{t('sources.replaced_own_hint')}</span>
+            {#if edit.replaced_dir && !edit.rsame}<span class="small warn" data-testid="source-replaced-other-drive">{t('sources.replaced_other_drive')}</span>{/if}
+          {:else}<span class="small muted">{t('sources.replaced_on_source_hint')}</span>{/if}
+        </fieldset>
+      {/if}
       {#if err}<div class="small err" data-testid="source-error">{err}</div>{/if}
       <div class="row end">
         <button class="btn" onclick={() => (edit = null)}>{t('common.cancel')}</button>
@@ -183,4 +263,9 @@
   .warnline { color: var(--warn, #b07000); }
   .linkbtn { background: none; border: 0; color: var(--accent, inherit); text-decoration: underline; cursor: pointer; font: inherit; padding: 0 4px; }
   .badge.archive { background: rgba(120, 140, 200, .18); color: var(--text); }
+  .rdir { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+  .rdir legend { font-size: .9rem; padding: 0 4px; }
+  .rmbox { display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
+  .rmbox label.top { align-items: flex-start; gap: 8px; }
+  .rmbox ul { margin: 0; padding-left: 1.2em; }
 </style>

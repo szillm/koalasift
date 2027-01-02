@@ -46,8 +46,11 @@ def rank_key(f: dict):
     Videos: intact > highest resolution > highest bit rate > oldest date."""
     px = (f.get("width") or 0) * (f.get("height") or 0)
     if f.get("media") == "video":
-        return (0 if f.get("integrity") == "ok" else 1, -px, -round(bitrate(f) / 1000),
-                f.get("taken_at") or "9999", 0 if f.get("role") == "original" else 1, len(f["path"]), f["path"])
+        # same shape and types per position as the photo tuple below, so that mixed lists
+        # (library selection: photos and videos) sort without comparing str with int
+        return (0 if f.get("integrity") == "ok" else 1, -px, -round(bitrate(f) / 1000), 0,
+                f.get("taken_at") or "9999", 0 if f.get("role") == "original" else 1,
+                len(f["path"]), f["path"])
     return (
         0 if f.get("integrity") == "ok" else 1,
         -px,

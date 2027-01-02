@@ -198,7 +198,7 @@ def _has_lang(code: str) -> bool:
     return code in _langs["list"]
 
 
-def ocr_todo(con, prefs: dict | None = None) -> list[tuple[str, str]]:
+def ocr_todo(con, prefs: dict | None = None, flt=None) -> list[tuple[str, str]]:
     """(sha, path) of pictures CLIP finds suspicious enough and without a current OCR result."""
     prefs = prefs or get_prefs(con)
     floor = float(prefs.get("sensitive_ocr_min", 0.25))
@@ -208,18 +208,18 @@ def ocr_todo(con, prefs: dict | None = None) -> list[tuple[str, str]]:
     out, seen = [], set()
     for r in con.execute("SELECT f.sha256, f.path FROM files f JOIN scope s ON s.folder=f.folder AND s.included=1 "
                          "WHERE f.status='present' AND f.media='image' AND f.sha256 IS NOT NULL ORDER BY f.path"):
-        if r[0] in want and r[0] not in seen:
+        if r[0] in want and r[0] not in seen and (flt is None or flt(r[1])):
             seen.add(r[0])
             out.append((r[0], r[1]))
     return out
 
 
-def run_ocr(con, job=None) -> int:
+def run_ocr(con, job=None, flt=None) -> int:
     """Text check of the candidates (worker, after the CLIP step). Only hit counts are stored."""
     from .paths import abs_path
     if not tesseract_present():
         return 0
-    todo = ocr_todo(con)
+    todo = ocr_todo(con, flt=flt)
     if job:
         job.update(force=True, phase=M("worker.phase_sensitive"), total=len(todo), done=0, errors=0)
     done = errors = 0

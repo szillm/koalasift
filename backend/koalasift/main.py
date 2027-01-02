@@ -43,11 +43,35 @@ def _startup() -> None:
     init_db()
     import_preselection()
     recompute_scope()
+    try:                                  # switches per analysis, set once (0.17)
+        from . import analysis
+        analysis.migrate()
+    except Exception:
+        log.exception("analysis switches: migration failed")
+    threading.Thread(target=_housekeeping, daemon=True, name="housekeeping").start()
     auth.signer()  # creates data/state/secret.key on first start
     from . import inbox
     inbox.ensure_baseline()
     if auth.setup_needed():
         log.warning("no user yet - the setup page is open until a user is created")
+
+
+def _housekeeping() -> None:
+    """Hourly, in the app (the worker reads the sources only): move replaced originals of 0.17
+    previews out of data/replaced, retention of replaced originals, automatic emptying of the
+    cleanup folders. Each step is skipped in the dry run where it would delete something."""
+    from . import cleanup_loc, replaced
+    time.sleep(20)
+    while True:
+        if not settings.read_only:
+            for name, fn in (("migration of replaced originals", replaced.migrate),
+                             ("retention of replaced originals", replaced.expire),
+                             ("automatic emptying of the cleanup folders", cleanup_loc.expire)):
+                try:
+                    fn()
+                except Exception:
+                    log.exception("%s failed", name)
+        time.sleep(3600)
 
 
 # ---------------------------------------------------------------- auth
@@ -232,7 +256,25 @@ def me():
         "language": prefs.get("language") or "", "lang": i18n.current(),
         "update_check": prefs.get("update_check") or "", "auto_scan": prefs.get("auto_scan"),
         "tour_done": prefs.get("tour_done", False), "map_on": bool(prefs.get("map_on") and prefs.get("map_ack")),
+        "analysis": _analysis_on(),
     }
+
+
+def _analysis_on() -> dict:
+    """Per analysis: on globally or for at least one source (greys out areas in the interface)."""
+    from . import analysis
+    try:
+        return {p: analysis.is_on(p) for p in analysis.IDS}
+    except Exception:
+        log.exception("analysis switches")
+        return {}
+
+
+def _need(pid: str) -> None:
+    """409 with "Analysis '...' is switched off" for job starts of a switched-off analysis."""
+    from . import analysis
+    if not analysis.is_on(pid):
+        raise HTTPException(409, i18n.render(analysis.refuse_text(pid)))
 
 
 # ---------------------------------------------------------------- prefs
@@ -247,7 +289,7 @@ def prefs_put(body: dict = Body(...)):
     for k, v in body.items():
         if k not in DEFAULT_PREFS or k in ("measured_rate", "face_backend", "work_mode", "album_export_path",
                                            "auto_scan_last", "inbox_since", "album_export_webdav", "update_last", "update_latest",
-                                           "update_notes", "update_error", "tags_sig", "tag_terms_extra", "preselect_imported") or k.startswith(("backup_", "selfbackup_", "mqtt_", "map_", "sensitive_folder")):
+                                           "update_notes", "update_error", "tags_sig", "tag_terms_extra", "preselect_imported", "cleanup_dir") or k.startswith(("analysis_", "backup_", "selfbackup_", "mqtt_", "map_", "sensitive_folder")):
             # face model: /api/faces/backend; work mode: /api/work-mode; export target: /api/album-export;
             # backup warning: /api/backup; the rest is kept by KoalaSift itself
             continue
@@ -274,6 +316,10 @@ def prefs_put(body: dict = Body(...)):
         clean["events_min_items"] = max(2, min(50, clean["events_min_items"]))
     if "video_frame_step" in clean:
         clean["video_frame_step"] = max(2.0, min(5.0, clean["video_frame_step"]))
+    if "replaced_keep_days" in clean:
+        clean["replaced_keep_days"] = max(0, min(3650, int(clean["replaced_keep_days"])))
+    if "cleanup_keep_days" in clean:
+        clean["cleanup_keep_days"] = max(0, min(3650, int(clean["cleanup_keep_days"])))
     if "auto_scan_time" in clean:
         from .inbox import parse_time
         hm = parse_time(clean["auto_scan_time"])
@@ -694,11 +740,105 @@ def scan_estimate():
 
 
 @app.post("/api/scan/start")
-def scan_start():
+def scan_start(body: dict | None = Body(None)):
+    """Start a scan. From the scan dialog: parts = the analyses of this run (the settings stay,
+    unless save is set); the follow-up jobs (CLIP, faces, video frames) use the same choice."""
+    from . import analysis
     con = get_con()
     if not con.execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
         raise HTTPException(400, tr("main.no_folder_selected"))
-    return _create_job("scan")
+    params: dict = {}
+    parts = (body or {}).get("parts")
+    if isinstance(parts, dict):
+        chosen = {k: bool(v) for k, v in parts.items() if k in analysis.SWITCHABLE}
+        chosen = {k: v for k, v in analysis._consistent({**analysis.switches(con), **chosen}).items()
+                  if k in analysis.SWITCHABLE}
+        params["parts"] = chosen
+        if (body or {}).get("save"):
+            set_prefs({"analysis_on": chosen}, con)
+    return _create_job("scan", params)
+
+
+# ---------------------------------------------------------------- analyses (what is analysed)
+@app.get("/api/analysis")
+def analysis_get():
+    from . import analysis
+    return analysis.describe()
+
+
+@app.put("/api/analysis")
+def analysis_put(body: dict = Body(...)):
+    """Switch one analysis: {"id", "on", "source"?}. What it needs comes on, what needs it goes
+    off (returned as "changed"). Switching off keeps the results (delete: /api/analysis/delete)."""
+    from . import analysis
+    if isinstance(body.get("all"), dict):          # setup wizard: the whole choice at once
+        on = analysis.switches()
+        on.update({k: bool(v) for k, v in body["all"].items() if k in analysis.SWITCHABLE})
+        on = {k: v for k, v in analysis._consistent(on).items() if k in analysis.SWITCHABLE}
+        set_prefs({"analysis_on": on})
+        return {"changed": [], **analysis.describe()}
+    pid = str(body.get("id") or "")
+    if pid not in analysis.SWITCHABLE:
+        raise HTTPException(400, tr("analysis.unknown"))
+    src = body.get("source")
+    if src is not None and not sources.by_id(int(src)):
+        raise HTTPException(404, tr("sources.not_found"))
+    if body.get("reset") and src is not None:
+        analysis.reset_source(str(int(src)))
+        return {"changed": [], **analysis.describe()}
+    res = analysis.set_switch(pid, bool(body.get("on")), None if src is None else str(int(src)))
+    return {**res, **analysis.describe()}
+
+
+@app.get("/api/analysis/plan")
+def analysis_plan(parts: str = ""):
+    """For the scan dialog: parts "id:1,id:0" (the dialog's choice) or the settings."""
+    from . import analysis
+    chosen = {}
+    for kv in filter(None, parts.split(",")):
+        k, _, v = kv.partition(":")
+        if k in analysis.SWITCHABLE:
+            chosen[k] = v not in ("0", "false", "")
+    return analysis.plan(chosen=chosen or None)
+
+
+@app.post("/api/analysis/catchup")
+def analysis_catchup(body: dict = Body(...)):
+    """After switching on: run only this analysis for the pictures it is missing."""
+    from . import analysis
+    pid = str(body.get("id") or "")
+    if pid not in analysis.SWITCHABLE:
+        raise HTTPException(400, tr("analysis.unknown"))
+    _need(pid)
+    kind = analysis.catchup_kind(pid)
+    if kind is None:
+        return {"ok": True, "instant": True}
+    if not _folders_selected(get_con()):
+        raise HTTPException(400, tr("main.no_folder_selected"))
+    if pid in ("clip", "junk", "ocr", "sensitive", "video") and not classify.models_present():
+        raise HTTPException(409, tr("main.classify_models_missing"))
+    if pid == "faces" and not faces.models_present():
+        raise HTTPException(409, tr("main.face_models_missing"))
+    return _create_job(kind, {"part": pid})
+
+
+@app.post("/api/analysis/delete")
+def analysis_delete(body: dict = Body(...)):
+    """Delete the stored results of a switched-off analysis (needs confirm: true). Decisions
+    (persons, names, marks, albums) stay."""
+    from . import analysis
+    pid = str(body.get("id") or "")
+    if pid not in analysis.SWITCHABLE or not analysis.BY_ID[pid].get("delete"):
+        raise HTTPException(400, tr("analysis.unknown"))
+    if body.get("confirm") is not True:
+        raise HTTPException(400, tr("analysis.confirm_needed"))
+    if analysis.is_on(pid):
+        raise HTTPException(409, tr("analysis.still_on"))
+    con = get_con()
+    if _active_job(con):
+        raise HTTPException(409, tr("main.job_running"))
+    res = analysis.delete_results(pid, con)
+    return res
 
 
 @app.post("/api/jobs/control")
@@ -861,13 +1001,74 @@ def work_mode_put(body: dict = Body(...)):
 
 
 @app.delete("/api/sources/{sid}")
-def sources_remove(sid: int):
+def sources_remove(sid: int, purge: bool = False, central: bool = False, confirm: bool = False):
+    """Remove a source. Default "Nur ausblenden": the source disappears, marks and decisions (by
+    path) stay. purge=true (confirm=true needed): all data of this source is deleted from KoalaSift's
+    data folder (purge.py); central=true also deletes the files KoalaSift put on the server for
+    it (own folder for replaced originals, central cleanup folder). Files on the source: never."""
     try:
-        out = sources.remove(sid)
+        if purge:
+            if not confirm:
+                raise HTTPException(400, tr("analysis.confirm_needed"))
+            if central:                       # deletes files KoalaSift put on the server
+                _write_guard(False)
+            from . import purge as purge_mod
+            out = purge_mod.run(sid, central=central)
+        else:
+            out = sources.remove(sid)
     except sources.SourceError as e:
         raise HTTPException(400, str(e))
     recompute_scope()
     return out
+
+
+@app.get("/api/sources/{sid}/purge-plan")
+def sources_purge_plan(sid: int):
+    """What "Alle Daten dieser Quelle löschen" would remove (counts, sizes, exported copies kept)."""
+    from . import purge as purge_mod
+    try:
+        return purge_mod.plan(sid)
+    except sources.SourceError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/cleanup/places")
+def cleanup_places():
+    """Cleanup folder: global default, per source (own value marked), sizes per source."""
+    from . import cleanup_loc
+    prefs = get_prefs()
+    out = []
+    for lib in sources.libraries():
+        if lib.kind == "webdav":
+            continue
+        out.append({"id": lib.sid, "name": lib.name, "kind": lib.kind, **cleanup_loc.public(lib)})
+    return {"default": prefs.get("cleanup_dir") or "", "keep_days": int(prefs.get("cleanup_keep_days") or 0),
+            "sources": out, "sizes": cleanup_loc.sizes()}
+
+
+@app.post("/api/cleanup/location")
+def cleanup_location(body: dict = Body(...)):
+    """Change the cleanup folder of a source (source: id; dir: path, '' = on the source, null =
+    follow the default) or the default (source: null). move: existing contents move along;
+    preview: only the plan. The dry run applies to moving."""
+    from . import cleanup_loc
+    sid = body.get("source")
+    d = body.get("dir")
+    if body.get("move") and not body.get("preview"):
+        _write_guard(False)
+    try:
+        return cleanup_loc.change(int(sid) if sid is not None else None, d if (d is not None or sid is None) else None,
+                                  bool(body.get("move")), bool(body.get("preview")))
+    except sources.SourceError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/cleanup/expire")
+def cleanup_expire():
+    """Run the retention rules now (replaced originals, automatic emptying); nothing in the dry run."""
+    from . import cleanup_loc, replaced
+    _write_guard(False)
+    return {"replaced": replaced.expire(), "cleanup": cleanup_loc.expire()}
 
 
 @app.get("/api/flow")
@@ -1396,8 +1597,30 @@ def file_library(fid: int):
 
 @app.get("/api/cleanup/replaced")
 def cleanup_replaced():
-    """Archive sources: broken originals kept in the data folder after a replace (undo = restore)."""
-    return {"items": actions.list_archive_backups()}
+    """Replaced originals per source (kept in .koalasift/replaced on the source or its own folder;
+    undo = restore). Offline drives are listed from the action log, marked not connected."""
+    from . import replaced
+    return replaced.list_kept()
+
+
+@app.post("/api/cleanup/replaced/delete")
+def cleanup_replaced_delete(body: dict = Body(...)):
+    """Delete replaced originals for good (confirm: true; the dry run applies). Only the kept files."""
+    if body.get("confirm") is not True:
+        raise HTTPException(400, tr("analysis.confirm_needed"))
+    dry = _dry(body)
+    _write_guard(dry)
+    try:
+        ids = [int(x) for x in body.get("action_ids") or []]
+    except (TypeError, ValueError):
+        raise HTTPException(400, tr("main.invalid_value", key="action_ids"))
+    if not ids:
+        raise HTTPException(400, tr("main.invalid_value", key="action_ids"))
+    try:
+        from . import replaced
+        return replaced.delete_kept(ids, dry)
+    except replaced.ReplacedError as e:
+        raise HTTPException(400, render(str(e)))
 
 
 @app.get("/api/cleanup/items")
@@ -1656,6 +1879,7 @@ def events_build():
 
 @app.post("/api/events/geonames")
 def events_geonames():
+    _need("places")
     if geo.present():
         return {"ok": True, "present": True}
     return _create_job("geonames")
@@ -2014,6 +2238,7 @@ def suggest_models():
 
 @app.post("/api/suggest/start")
 def suggest_start():
+    _need("clip")
     if not classify.models_present():
         raise HTTPException(409, tr("main.classify_models_missing"))
     if not get_con().execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
@@ -2414,6 +2639,7 @@ def faces_backend(body: dict = Body(...)):
 
 @app.post("/api/faces/start")
 def faces_start():
+    _need("faces")
     if not faces.models_present():
         raise HTTPException(409, tr("main.face_models_missing"))
     if not get_con().execute("SELECT COUNT(*) FROM scope WHERE included=1").fetchone()[0]:
@@ -2614,9 +2840,9 @@ def _call(fn, *a, **kw):
 @app.get("/api/search")
 def search_get(q: str = "", media: str = "", year: str = "", source: str = "", kept: bool = False, limit: int = 300):
     """Content search with the local CLIP model (German terms are translated)."""
-    from . import classify, search
-    if not classify.models_present():
-        return {"q": q, "items": [], "total": 0, "years": [], **search.status()}
+    from . import analysis, classify, search
+    if not classify.models_present() or not analysis.is_on("clip"):   # switched off: results only hidden
+        return {"q": q, "items": [], "total": 0, "years": [], **search.status(), "off": not analysis.is_on("clip")}
     if len(q.strip()) < 2:
         return {"q": q, "items": [], "total": 0, "years": [], **search.status()}
     if media not in ("", "image", "video"):
@@ -2636,6 +2862,7 @@ def similar_get(ids: str = "", min_sim: float = 0.8, limit: int = 300, media: st
         raise HTTPException(400, tr("main.no_images_selected"))
     if media not in ("", "image", "video"):
         raise HTTPException(400, tr("main.invalid_value", key="media"))
+    _need("clip")
     return search.similar(id_list, max(0.3, min(0.99, float(min_sim))), max(1, min(2000, limit)), media)
 
 
@@ -2704,6 +2931,7 @@ def videoframes_status():
 def videoframes_start():
     """Make videos searchable: frame vectors every few seconds (job "videoframes")."""
     from . import classify
+    _need("video")
     if not classify.models_present():
         raise HTTPException(409, tr("main.classify_models_missing"))
     return _create_job("videoframes")
@@ -2719,6 +2947,7 @@ def search_status():
 def search_embed():
     """Compute the missing image embeddings now (job "classify"; needs the CLIP model)."""
     from . import classify
+    _need("clip")
     if not classify.models_present():
         raise HTTPException(400, tr("worker.clip_models_missing"))
     return _create_job("classify")

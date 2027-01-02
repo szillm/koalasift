@@ -295,17 +295,17 @@ def replace_part():
         code2, hdr2, _ = get_raw(f"/api/preview/{w['id']}")
         check("previews: cached for good only under the content-hash URL",
               code == 200 and "immutable" in hdr["Cache-Control"] and "no-cache" in hdr2["Cache-Control"], f"{hdr['Cache-Control']} / {hdr2['Cache-Control']}")
+        # 0.17: the broken original is kept on the source (.koalasift/replaced), listed under
+        # Aufräumen -> "Ersetzte Originale" (not in the cleanup folder any more)
+        kept = req("GET", "/api/cleanup/replaced")
+        it = next((i for g in kept["groups"] for i in g["items"] if i["path"] == w["path"]), None)
+        check("Aufräumen: replaced original listed with the healthy copy", it and it["present"] and it["copy_from"] == w["best"]["path"]
+              and it["where"].startswith(".koalasift/replaced/"), str(it)[:200])
         lst = req("GET", "/api/cleanup/items?" + qs({"source": "replaced"}))
-        it = next((i for i in lst["items"] if i["orig"] == w["path"]), None)
-        check("Aufräumen: replaced image listed with the healthy copy", it and it["kind"] == "replace" and it["copy_id"] == w["id"]
-              and it["copy_from"] == w["best"]["path"] and "Ersetzt" in it["group_label"], str(it)[:200])
-        code, _, _ = get_raw("/api/cleanup/img?" + qs({"path": it["path"], "s": "s"}))
-        check("Aufräumen: broken original gives a picture or 'nicht darstellbar' (415)", code in (200, 415), str(code))
-        rs = req("POST", "/api/cleanup/restore", {"paths": [it["path"]]})
-        check("restore replaced: asks first (healthy copy lies at the original path)", not rs["done"] and rs["errors"][0].get("needs_confirm"))
-        rs = req("POST", "/api/cleanup/restore", {"paths": [it["path"]], "replaced_ok": True})
+        check("Aufräumen: the replaced original is not in the cleanup folder", all(i["orig"] != w["path"] for i in lst["items"]))
+        rs = req("POST", f"/api/actions/{it['action_id']}/undo", {})
         back = req("GET", f"/api/file/{w['id']}")
-        check("restore replaced: broken original back, caches follow", rs["done"] and back["sha256"] == old_sha
+        check("restore replaced: broken original back, caches follow", rs.get("ok") and back["sha256"] == old_sha
               and E.sha(w["path"]) == old_sha, str(rs)[:200])
     finally:
         req("PUT", "/api/prefs", {"dry_run": True})

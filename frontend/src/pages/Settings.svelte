@@ -4,6 +4,8 @@
   import SettingsExtra from '../components/SettingsExtra.svelte'
   import SettingsMore from '../components/SettingsMore.svelte'
   import SettingsLearn from '../components/SettingsLearn.svelte'
+  import SettingsAnalysis from '../components/SettingsAnalysis.svelte'
+  import SettingsStorage from '../components/SettingsStorage.svelte'
   import SettingsView from '../components/SettingsView.svelte'
   import SourceLink from '../components/SourceLink.svelte'
   import Term from '../components/Term.svelte'
@@ -116,6 +118,8 @@
       <h2>{t('settings.language')}</h2>
       <div class="row-lang"><LangSwitch /><span class="small muted">{t('settings.language_hint')}</span></div>
     </section>
+    <SettingsAnalysis />
+    <SettingsStorage />
     <SettingsView />
     <SettingsExtra />
     <SettingsLearn />

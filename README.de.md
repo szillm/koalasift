@@ -26,6 +26,7 @@ KoalaSift arbeitet mit **jedem Bilderordner**: auf einem Linux-Server, einem NAS
 - [Videos](#videos)
 - [Einsortieren](#einsortieren)
 - [Inhaltssuche](#inhaltssuche)
+- [Was wird analysiert?](#was-wird-analysiert)
 - [Lernende Erkennung, Schlagworte und Ähnliche](#lernende-erkennung-schlagworte-und-ähnliche)
 - [Handy und Tablet](#handy-und-tablet)
 - [Sensible Bilder](#sensible-bilder)
@@ -176,10 +177,12 @@ Alle Variablen, auch selten gebrauchte: [docs/install.de.md#alle-einstellungen](
 - **NAS:** Synology `/volume1/photo`, Unraid `/mnt/user/Photos` – siehe [docs/install.de.md](docs/install.de.md#nas-systeme).
 - **Schreibgeschützt:** mit `:ro` einbinden und das Schreibrecht der Quelle ausschalten. KoalaSift analysiert sie dann nur.
 - **Offline:** Ist ein Laufwerk abgesteckt, erscheint seine Quelle als **Offline**. Index und Entscheidungen bleiben, Aktionen sind gesperrt, Scans überspringen sie. Kommt es zurück – auch unter einem anderen Pfad –, erkennt KoalaSift es an der kleinen Datei `.koalasift-id` (beschreibbare Ordner-Quellen) oder an der Kennung des Dateisystems.
-- **Modus „Archiv bewahren“:** Pro Quelle wählst du **Aufräumen** (aussortierte Bilder wandern in den Aufräum-Ordner) oder **Archiv bewahren**. In einem Archiv wird nie etwas verschoben, entfernt oder gelöscht – passend für ein Rohbild-Archiv oder eine externe Festplatte. Dubletten, kaputte und schwache Bilder werden nur als **Nicht übernehmen** vermerkt; erlaubt ist allein das Ersetzen eines kaputten Bildes durch eine geprüfte heile Kopie (die Originaldaten bleiben im Datenordner gesichert, rückgängig machbar). Dort entstehen weder ein Aufräum-Ordner noch eine `.koalasift-id`. Neue Installationen haben diesen Modus im Einrichtungsassistenten vorausgewählt; bestehende Quellen bleiben bei **Aufräumen**. Er ist die Grundlage der *Auswahl-Bibliothek*.
+- **Modus „Archiv bewahren“:** Pro Quelle wählst du **Aufräumen** (aussortierte Bilder wandern in den Aufräum-Ordner) oder **Archiv bewahren**. In einem Archiv wird nie etwas verschoben, entfernt oder gelöscht – passend für ein Rohbild-Archiv oder eine externe Festplatte. Dubletten, kaputte und schwache Bilder werden nur als **Nicht übernehmen** vermerkt; erlaubt ist allein das Ersetzen eines kaputten Bildes durch eine geprüfte heile Kopie (das Original kommt in den versteckten Ordner `.koalasift/replaced` derselben Quelle, rückgängig machbar). Dort entsteht kein Aufräum-Ordner und keine `.koalasift-id`; `.koalasift/` nur, wenn du ersetzt. Neue Installationen haben diesen Modus im Einrichtungsassistenten vorausgewählt; bestehende Quellen bleiben bei **Aufräumen**. Er ist die Grundlage der *Auswahl-Bibliothek*.
 - **Auswahl-Bibliothek:** ein eigener Ordner (auch auf einem anderen Laufwerk) bekommt **echte, geprüfte Kopien** der lohnenden Bilder aus den Archiv-Quellen, in neuer Ordnerstruktur (z. B. `{year}/{date} {event}`, `{person}/…`; Namen tauglich für NTFS/exFAT und Fernseher, ` - ` statt ` · `). Dubletten, kaputte Bilder, als *Nicht übernehmen* markierte und sichere Vorschläge (Memes, Screenshots) bleiben draußen; unsichere Vorschläge stehen zur Bestätigung in einer Liste. Eine **Vorschau** zeigt Anzahl, Größe, freien Platz und die Struktur, bevor etwas geschrieben wird. Ein erneuter Abgleich ergänzt nur Neues (per Prüfsumme, auch aus weiteren Quellen), überschreibt nie in der Bibliothek geänderte Kopien und holt dort gelöschte nicht zurück (**Fehlende wiederherstellen** mit Liste vorher). Wird ein Original später ersetzt, wird die unveränderte Kopie aktualisiert, die alte wandert in den Aufräum-Ordner der Bibliothek. Videos, Live-Photo-Videos und `.xmp`/`.aae` werden mitkopiert; in die Quellen wird nie geschrieben.
 - **Video-Dubletten:** Neben identischen Dateien (gleiche Prüfsumme) findet KoalaSift *inhaltsgleiche* Videos – neu kodierte, verkleinerte, gedrehte oder mit Balken versehene Kopien mit anderem Datum und Namen (typisch WhatsApp-Weiterleitungen) – über Fingerabdrücke aus Einzelbildern bei 10/30/50/70/90 % der Laufzeit. Ein Vergleich nebeneinander zeigt Ordner, Name, Datum, Dauer, Auflösung, Codec und Bitrate mit abspielbaren Vorschauen; vorgeschlagen wird die höchste Auflösung/Bitrate, bei Gleichstand das älteste.
-- **Aufräum-Ordner:** Jede Quelle hat ihren eigenen `_KoalaSift-Cleanup` auf demselben Laufwerk, Aussortieren ist also ein schnelles Umbenennen. Ersetzen mit einer Kopie von einem anderen Laufwerk kopiert die Datei; das kaputte Original wandert in den Aufräum-Ordner seiner eigenen Quelle.
+- **Aufräum-Ordner:** Standard: jede Quelle hat ihren eigenen `_KoalaSift-Cleanup` auf demselben Laufwerk, Aussortieren ist also ein schnelles Umbenennen. Unter *Einstellungen → Speicherorte* (und pro Quelle abweichend) geht stattdessen ein fester Ordner innerhalb `KS_ALLOWED_ROOTS`, z. B. ein zentraler Sammelordner mit einem Unterordner pro Quelle. Liegt er auf einem anderen Laufwerk, wird kopiert, per Prüfsumme geprüft und erst dann das Original entfernt. Er darf nicht in einer Quelle, einer Bibliothek, einem Album-Exportziel oder dem Datenordner liegen. Beim Wechsel ziehen vorhandene Inhalte wahlweise mit um (Vorschau vorher). Optional leert KoalaSift die Aufräum-Ordner nach N Tagen (Standard: aus; nie im Probelauf, nur selbst verschobene Bilder). Achtung bei fremden Laufwerken: mit zentralem Ordner bleiben aussortierte Bilder auf dem Server.
+- **Ersetzte Originale:** Beim Ersetzen (beide Modi) kommt das kaputte Original in den versteckten Ordner `.koalasift/replaced/<Datum>/<Nummer>/<Pfad>` an der Wurzel derselben Quelle – auf demselben Laufwerk per Hardlink, sonst Kopie mit Prüfsumme –, dann ersetzt die geprüfte heile Kopie die Datei in einem Schritt. Eine externe Festplatte nimmt ihre Originale beim Abziehen mit; im Datenordner landet nie ein Original. Pro Quelle lässt sich ein eigener Ordner wählen. *Aufräumen → Ersetzte Originale* zeigt sie pro Quelle (nicht verbundene Laufwerke markiert) mit Zurückholen, Endgültig löschen und Aufbewahrungsdauer. `.koalasift/` wird nie gescannt. Schreibgeschützte Quellen können nicht ersetzen. In Nextcloud ist `.koalasift` sichtbar, wenn versteckte Dateien eingeblendet sind.
+- **Quelle entfernen:** *Nur ausblenden* (Markierungen und Entscheidungen bleiben gespeichert) oder *Alle Daten dieser Quelle aus KoalaSift löschen*: Index, Vorschaubilder, Gesichter und nur dort vorkommende Personen, Schlagworte, Entscheidungen, Aktionsverlauf und Journal-Zeilen, Album- und Bibliotheksverknüpfungen (exportierte Kopien bleiben). Vorher eine Zusammenfassung; geht auch für abgezogene Laufwerke; die Dateien auf der Quelle werden nie angefasst. Ältere nächtliche Sicherungen und externe Sicherungen des Servers enthalten die Daten, bis sie ablaufen.
 
 ## Nextcloud
 
@@ -218,6 +221,28 @@ Der zweite Teil des Ablaufs, nach dem Aufräumen: **Ereignisse**, **Alben** und 
 ## Inhaltssuche
 
 Das Suchfeld oben sucht nach dem **Inhalt** von Bildern und Videos: *Strand*, *Hund im Schnee*, *Geburtstagskuchen* – auf Deutsch oder Englisch (eine eingebaute Wortliste übersetzt für das Modell). Die Treffer sind nach Ähnlichkeit sortiert, lassen sich filtern (Fotos/Videos, Jahr, Quelle, nur übernommene) und in Alben ziehen. Dafür wird das optionale CLIP-Modell genutzt (siehe [Optionale KI-Funktionen](#optionale-ki-funktionen)); die Bildwerte berechnet der Worker nach jedem Scan, die Suche selbst läuft auf deinem Server. Nach **Dateinamen** sucht man von derselben Seite aus mit **Stattdessen nach Dateinamen suchen**.
+
+## Was wird analysiert?
+
+KoalaSift besteht aus einzelnen Analysen; **Einstellungen → Analyse** schaltet jede ein oder aus – für alle Quellen oder, markiert mit *weicht ab*, nur für eine Quelle:
+
+| Analyse | Findet | Modell | ca. pro 1.000 Bilder |
+|---|---|---|---|
+| Grundlage (immer an) | Dateiliste, Prüfsumme, EXIF/Datum, Vorschaubilder | – | 4 min |
+| Exakte Dubletten | bitgleiche Kopien | – | im Grund-Durchgang |
+| Ähnliche Bilder und Serien | verkleinerte/neu gespeicherte Kopien, Serien | – | Sekunden |
+| Kaputte Bilder | abgeschnittene/beschädigte Dateien, Ersatzsuche | – | Sekunden |
+| Fehlaufnahmen | unscharf, zu dunkel, zu hell | – | Sekunden |
+| Schrottbilder | Memes, Screenshots, Dokumente | braucht Inhaltssuche | Sekunden |
+| Sensible Inhalte | Ausweise, Bankunterlagen … | braucht OCR + Inhaltssuche | Sekunden |
+| Texterkennung (OCR) | Text nur in verdächtigen Bildern | – (Tesseract im Image) | 1 min |
+| Gesichter und Personen | Gesichter, zu Personen gruppiert | OpenCV ca. 40 MB (InsightFace ca. 180 MB) | 6–7 min |
+| Inhaltssuche und Schlagworte | Suche nach Begriffen, Ähnliche finden, Schlagworte, bestes Bild | CLIP ca. 150 MB | 2–3 min |
+| Orte | Ortsnamen für Ereignisse, offline | GeoNames ca. 3 MB | Sekunden |
+| Datumsprüfung | fehlende oder unplausible Daten | – | im Grund-Durchgang |
+| Video-Analyse | doppelte Videos, Suche in Videos | braucht Inhaltssuche | ca. 40 min pro 1.000 Videos |
+
+Die Zeiten sind Richtwerte für einen kleinen Heimserver ohne GPU; nach einem Lauf zeigt KoalaSift die gemessene Rate. Abhängigkeiten werden automatisch berücksichtigt (*Sensible Inhalte* einschalten schaltet OCR und Inhaltssuche mit ein; die Inhaltssuche ausschalten schaltet aus, was sie braucht). Eine ausgeschaltete Analyse läuft weder beim Scan noch nachts, ihre Bereiche sind ausgegraut, mit dem Knopf **In den Einstellungen aktivieren**. Beim Ausschalten fragt KoalaSift, ob die Ergebnisse **behalten** (Standard, nur ausgeblendet) oder **gelöscht** werden (mit Bestätigung; Personen, Namen, Markierungen und Alben bleiben immer). Beim Einschalten bietet KoalaSift an, die Analyse für die Bilder im Index **nachzuholen** – nur diese Analyse, nur was fehlt. Vor jedem manuellen Scan zeigt ein Dialog die Analysen dieses Laufs mit Stand, geschätzter Dauer und Speicherbedarf; die Auswahl dort gilt für diesen Scan (oder wird als Standard gespeichert), der nächtliche Scan nutzt die Einstellungen. Neue Installationen starten mit der Voreinstellung **Empfohlen** (alles außer der Video-Analyse); ein Update lässt jede bisher gelaufene Analyse an und berechnet nichts neu. Übersicht und Statistik zeigen jede Analyse mit an/aus, Stand und letzter Ausführung.
 
 ## Lernende Erkennung, Schlagworte und Ähnliche
 

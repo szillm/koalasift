@@ -8,6 +8,8 @@
   import Icon from './Icon.svelte'
   import { num } from '../lib/format.js'
   import { api } from '../lib/api.js'
+  import { pageOff } from '../lib/analysis.js'
+  import AnalysisOff from './AnalysisOff.svelte'
 
   let { onnavigate } = $props()
   // The whole flow: first clean up, then sort in.
@@ -60,6 +62,7 @@
   $effect(() => { if (app.authed && app.me?.update_check === 'on') api.get('/api/updates').then((r) => (update = r)).catch(() => {}) })
   // planned areas ("Coming soon"), hidden with the setting show_soon
   const soon = [{ id: 'immich', icon: 'cloud' }, { id: 'icloud', icon: 'cloud' }]
+  let offPop = $state(null)       // entry whose analysis is off: hint with the way to the settings
 </script>
 
 <aside class="sidebar">
@@ -86,12 +89,22 @@
       title={t('updates.how', { cmd: update.command })}>{t('updates.available', { v: update.latest })}</a>
   {/if}
   {#snippet link(it)}
+    {@const off = pageOff(it.id)}
+    {#if off}
+      <div class="offwrap">
+        <button type="button" class="navoff" aria-disabled="true" title={t('analysis.off', { name: t('analysis.name.' + off) })}
+          onclick={() => (offPop = offPop === it.id ? null : it.id)} data-testid={`nav-${it.id}`} data-off="1">
+          <Icon name={it.icon} /><span>{t('nav.' + it.id)}</span></button>
+        {#if offPop === it.id}<AnalysisOff id={off} inline onclose={() => { offPop = null; onnavigate?.() }} />{/if}
+      </div>
+    {:else}
     <a href={`#/${it.id}`} class:active={active === it.id} onclick={onnavigate} data-testid={`nav-${it.id}`}>
       <Icon name={it.icon} />
       <span>{t('nav.' + it.id)}</span>
       {#if it.id === 'basket' && basket}<span class="count" data-testid="basket-count">{num(basket)}</span>{/if}
       {#if it.id === 'inbox' && inboxN}<span class="count new" data-testid="inbox-count">{t('inbox.n_new', { n: num(inboxN) })}</span>{/if}
     </a>
+    {/if}
   {/snippet}
   {#if running}
     <a class="job" href={['faces', 'models'].includes(job.kind) ? '#/people' : ['classify', 'clipmodels'].includes(job.kind) ? '#/suggestions' : ['events', 'geonames'].includes(job.kind) ? '#/events' : '#/folders'} onclick={onnavigate}>
@@ -123,6 +136,10 @@
   .sec:first-child { margin-top: 0; }
   .sep { height: 1px; background: var(--border); margin: 12px 0 8px 14px; }
   .soonhead { margin: 14px 0 4px; padding: 0 2px 0 14px; font-size: .72rem; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+  .offwrap { position: relative; }
+  .navoff { display: flex; align-items: center; gap: 14px; width: calc(100% + 12px); padding: 10px 14px 10px 26px; margin-left: -12px;
+    background: none; border: 0; font: inherit; color: var(--muted); opacity: .55; cursor: not-allowed; text-align: left; }
+  .offwrap :global(.pop) { left: 0; right: 8px; top: 100%; width: auto; }
   .soonitem { display: flex; align-items: center; gap: 14px; padding: 7px 14px 7px 26px; margin-left: -12px; color: var(--muted); opacity: .6; cursor: default; font-size: .92rem; }
   .update { display: block; margin: 8px 12px; padding: 6px 10px; border-radius: 8px; font-size: .8rem; background: var(--surface); color: var(--text); }
   .count.new { background: var(--ks-accent, #2a7); color: #fff; }

@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import AnalysisOff from '../components/AnalysisOff.svelte'
+  import { DUPES, partOn } from '../lib/analysis.js'
   import { backupNote } from '../lib/backup.js'
   import { srcLabel, isPreserved } from '../lib/sources.svelte.js'
   import { personFilter } from '../lib/person.svelte.js'
@@ -16,7 +18,10 @@
   import { media, withMedia } from '../lib/media.svelte.js'
   import { scopeNote } from '../lib/media-scope.js'
 
-  let mode = $state('all')
+  // a switched-off analysis (exact / similar): its tab is greyed out, the list shows the other kind
+  const dOff = (m) => m !== 'all' && !partOn(DUPES[m])
+  let mode = $state(!partOn('similar') ? 'exact' : !partOn('exact') ? 'similar' : 'all')
+  let offPop = $state(null)
   let threshold = $state(null)
   let folder = $state('')
   let minSize = $state(2)
@@ -127,9 +132,15 @@
   <div class="card filters">
     <div class="tabs">
       {#each ['all', 'exact', 'similar'] as m}
-        <button class:active={mode === m} onclick={() => { mode = m; page = 0 }}>{t('dupes.mode.' + m)}</button>
+        {#if dOff(m) || (m === 'all' && (dOff('exact') || dOff('similar')))}
+          <button class="off" aria-disabled="true" title={m === 'all' ? '' : t('analysis.off', { name: t('analysis.name.' + DUPES[m]) })}
+            onclick={() => (offPop = m === 'all' ? null : offPop === m ? null : m)} data-testid={`dupes-tab-${m}`} data-off="1">{t('dupes.mode.' + m)}</button>
+        {:else}
+        <button class:active={mode === m} onclick={() => { mode = m; page = 0 }} data-testid={`dupes-tab-${m}`}>{t('dupes.mode.' + m)}</button>
+        {/if}
       {/each}
     </div>
+    {#if offPop}<div class="offanchor"><AnalysisOff id={DUPES[offPop]} inline onclose={() => (offPop = null)} /></div>{/if}
     <label class="row">{t('dupes.threshold')}
       <input type="range" min="0" max="12" bind:value={threshold} onchange={() => (page = 0)} disabled={mode === 'exact'} />
       <b>{threshold}</b></label>
@@ -251,6 +262,8 @@
 {/if}
 
 <style>
+  .tabs button.off { opacity: .5; cursor: not-allowed; }
+  .offanchor { position: relative; }
   .bestb { position: absolute; left: 6px; top: 6px; background: rgba(245, 197, 66, .95); color: #222; font-size: .72rem; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
   .bestwhy { text-align: center; }
   .filters { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; margin-bottom: 12px; padding: 12px 16px; }

@@ -26,6 +26,7 @@ from .i18n import MARK, M, render
 from .config import COMPANION_EXTS, IMAGE_EXTS, VIDEO_EXTS, settings
 from .db import get_con, get_prefs, i64_to_u64, init_db, set_prefs, tx, u64_to_i64
 from .paths import abs_path, cleanup_root, norm_rel
+from .replaced import STORE
 from .scope import effective, load_rules, recompute_scope
 
 log = logging.getLogger("koalasift.worker")
@@ -205,7 +206,7 @@ def _list_lib(lib, col, stats: dict, children: dict, progress=None) -> int:
             child = posixpath.join(rel, e.name) if rel else e.name
             try:
                 if e.is_dir(follow_symlinks=False):
-                    if child == skip:
+                    if child == skip or e.name == STORE:
                         continue
                     children[rel].append(child)
                     bad = (not quiet) and col.check_dir(lib, child, e.stat(follow_symlinks=False))
@@ -358,7 +359,7 @@ def _walk_scope(job: Job, col=None):
                 try:
                     if e.is_dir(follow_symlinks=False):
                         child = posixpath.join(rel, e.name) if rel else e.name
-                        if child == skip:
+                        if child == skip or e.name == STORE:   # cleanup folder, KoalaSift's own folder
                             continue
                         cinc, _ = effective(child, modes, roles)
                         if cinc or has_include_below(child):
@@ -460,13 +461,25 @@ def run_scan(job: Job) -> None:
                    message=M("worker.recheck_message", n=len(recheck)))
         _analyze_all(job, [(p, s) for p, s, _ in recheck], prefs,
                      recheck_cam={p: c for p, _, c in recheck})
-    job.update(force=True, phase=M("worker.phase_quality"))
-    backfill_quality(con, job)
-    job.update(force=True, phase=M("worker.phase_similar"))
-    compute_similar(con, job)
-    job.update(force=True, phase=M("worker.phase_replacements"), done=0, total=0)
-    from .broken import run_visual_search
-    run_visual_search(job)
+    # the optional scan parts (analysis.py): skipped when switched off (globally, per source, or
+    # in the scan dialog of this job)
+    from . import analysis
+    ran = ["base", "exact", "dates"]
+    if analysis.filter_for("failed", job).any:
+        job.update(force=True, phase=M("worker.phase_quality"))
+        backfill_quality(con, job)
+        ran.append("failed")
+    sim, vid = analysis.filter_for("similar", job), analysis.filter_for("video", job)
+    if sim.any or vid.any:
+        job.update(force=True, phase=M("worker.phase_similar"))
+        compute_similar(con, job, sim, vid)
+        ran += ["similar"] if sim.any else []
+    if analysis.filter_for("broken", job).any:
+        job.update(force=True, phase=M("worker.phase_replacements"), done=0, total=0)
+        from .broken import run_visual_search
+        run_visual_search(job)
+        ran.append("broken")
+    analysis.mark_run(con, ran)
     # the job's numbers stay those of the analysis (the later phases only show progress)
     job.update(force=True, phase=M("worker.phase_done"), total=len(todo), done=analysed["done"], errors=analysed["errors"],
                bytes_total=total_bytes, bytes_done=total_bytes,
@@ -622,12 +635,19 @@ def backfill_quality(con, job: Job | None = None) -> int:
     return done
 
 
-def compute_similar(con, job: Job | None = None) -> None:
+def compute_similar(con, job: Job | None = None, flt=None, vflt=None) -> None:
     """Store pairs with pHash distance <= SIM_MAX_PDIST for files not yet compared.
-    Pictures are compared with pictures only; videos with videos by their frame hashes."""
-    _refresh_video_hashes(con, job)
+    Pictures are compared with pictures only; videos with videos by their frame hashes.
+    flt(path) / vflt(path): pictures / videos of sources with the analysis ("similar" / "video")
+    switched on (analysis.Filter); files left out stay uncompared until it is switched on."""
+    def ok(path, media):
+        f = vflt if media == "video" else flt
+        return f is None or f(path)
+    if vflt is None or vflt.any:
+        _refresh_video_hashes(con, job)
     new_ids = [r[0] for r in con.execute(
-        "SELECT id FROM files WHERE status='present' AND phash IS NOT NULL AND sim_at IS NULL")]
+        "SELECT id, path, media FROM files WHERE status='present' AND phash IS NOT NULL AND sim_at IS NULL")
+        if ok(r[1], r[2])]
     if not new_ids:
         return
     rows = con.execute(
@@ -721,7 +741,11 @@ def run_faces(job: Job) -> None:
     if not faces.models_present(backend):
         raise RuntimeError(M("worker.face_models_missing"))
     prefs = get_prefs(con)
-    todo = [t for t in faces.todo(con, backend) if _reachable(t[0])]        # originals of unplugged drives: later
+    from . import analysis
+    on = analysis.filter_for("faces", job)
+    if not on.any:
+        raise RuntimeError(analysis.refuse_text("faces"))
+    todo = [t for t in faces.todo(con, backend) if _reachable(t[0]) and on(t[0])]   # unplugged drives: later
     job.update(force=True, phase=M("worker.phase_faces"), total=len(todo), done=0, errors=0,
                bytes_total=sum(t[3] for t in todo), bytes_done=0,
                message=M("worker.faces_todo", n=len(todo)))
@@ -806,6 +830,7 @@ def run_faces(job: Job) -> None:
         res = faces.cluster_faces(con)
     job.update(force=True, phase=M("worker.phase_done"), total=len(todo), done=done, errors=errors,
                message=M("worker.faces_done", n=len(todo), faces=n_faces, persons=res["new_persons"]))
+    analysis.mark_run(con, ["faces"])
 
 
 def run_clipmodels(job: Job) -> None:
@@ -820,7 +845,11 @@ def run_classify(job: Job) -> None:
     if not classify.models_present():
         raise RuntimeError(M("worker.clip_models_missing"))
     prefs = get_prefs(con)
-    todo = classify.todo(con)
+    from . import analysis
+    clip_on = analysis.filter_for("clip", job)
+    if not clip_on.any:
+        raise RuntimeError(analysis.refuse_text("clip"))
+    todo = classify.todo(con, clip_on)
     job.update(force=True, phase=M("worker.phase_classify"), total=len(todo), done=0, errors=0,
                bytes_total=0, bytes_done=0, message=M("worker.classify_todo", n=len(todo)))
     with tx(con):
@@ -874,7 +903,9 @@ def run_classify(job: Job) -> None:
     ocr = 0
     try:                                       # sensitive pictures: text check of the CLIP candidates
         from . import sensitive
-        ocr = sensitive.run_ocr(con, job)
+        ocr_on = analysis.filter_for("ocr", job)
+        if ocr_on.any:
+            ocr = sensitive.run_ocr(con, job, ocr_on)
     except (Cancelled, Shutdown):
         raise
     except Exception:
@@ -896,6 +927,7 @@ def run_classify(job: Job) -> None:
         raise
     except Exception:
         log.exception("automatic tags failed")
+    analysis.mark_run(con, [p for p in ("clip", "junk", "ocr", "sensitive") if analysis.filter_for(p, job).any])
     job.update(force=True, phase=M("worker.phase_done"), total=len(todo), done=done, errors=errors,
                message=M("worker.classify_done", n=done) + (M("worker.sensitive_checked", n=ocr) if ocr else "")
                + (M("worker.tags_done", n=tagged) if tagged else ""))
@@ -949,6 +981,14 @@ def run_events(job: Job) -> None:
     events.build(job.con, job)
 
 
+def _chained(job: Job) -> bool:
+    row = job.con.execute("SELECT params FROM jobs WHERE id=?", (job.id,)).fetchone()
+    try:
+        return bool(json.loads(row["params"] or "{}").get("chain")) if row else False
+    except (TypeError, ValueError):
+        return False
+
+
 def _after_scan(job: Job) -> None:
     """After a finished scan: MQTT event (if set up) and missing CLIP embeddings for the content
     search (only when the model was downloaded; queued as a normal job, nothing else starts)."""
@@ -960,18 +1000,71 @@ def _after_scan(job: Job) -> None:
         mqtt.scan_event(con, {"params": row["params"] if row else None}, res.get("new", 0), res.get("moved", 0), res.get("gone", 0))
     except Exception:
         log.exception("MQTT event failed")
-    try:
-        from . import classify
+    _queue_next(job, "scan")
+
+
+CHAIN = ["classify", "faces", "videoframes"]
+
+
+def _chain_wants(con, kind: str, job: Job, chosen: dict | None) -> bool:
+    """Does the follow-up job `kind` have work, with the analyses switched on for this run?"""
+    from . import analysis, classify
+    if kind == "classify":
+        clip = analysis.filter_for("clip", job)
+        # without a choice in the scan dialog, the setting "compute after a scan" decides
+        if not clip.any or not classify.models_present() or (chosen is None and not get_prefs(con).get("search_auto_embed")):
+            return False
         from . import sensitive
-        if get_prefs(con).get("search_auto_embed") and classify.models_present() and (
-                classify.todo(con) or (sensitive.tesseract_present() and sensitive.ocr_todo(con))):
+        ocr = analysis.filter_for("ocr", job)
+        return bool(classify.todo(con, clip)) or (ocr.any and sensitive.tesseract_present()
+                                                   and bool(sensitive.ocr_todo(con, flt=ocr)))
+    if kind == "faces":
+        from . import faces
+        on = analysis.filter_for("faces", job)
+        if not on.any:
+            return False
+        backend = faces.current_backend(con)
+        return faces.models_present(backend) and any(on(t[0]) for t in faces.todo(con, backend))
+    if kind == "videoframes":
+        from . import videoframes
+        on = analysis.filter_for("video", job)
+        return on.any and classify.models_present() and any(on(t[1]) for t in videoframes.todo(con))
+    return False
+
+
+def _queue_next(job: Job, after: str) -> None:
+    """After a scan (and then after each follow-up job): queue the next analysis job that has
+    work - CLIP/text check, faces, video frames - with the switches of this run. Nothing starts
+    when another job is waiting."""
+    from . import analysis
+    con = job.con
+    chosen = analysis.job_base(con, job.id)
+    start = 0 if after == "scan" else CHAIN.index(after) + 1
+    # faces and video frames follow a scan from the scan dialog (with a choice) and the nightly
+    # scan; a plain API scan start keeps the behaviour of 0.16 (only the CLIP step)
+    row = con.execute("SELECT params FROM jobs WHERE id=?", (job.id,)).fetchone()
+    try:
+        params0 = json.loads(row["params"] or "{}") if row else {}
+    except (TypeError, ValueError):
+        params0 = {}
+    full = chosen is not None or bool(params0.get("scheduled")) or bool(params0.get("full_chain"))
+    try:
+        for kind in CHAIN[start:]:
+            if kind != "classify" and not full:
+                continue
+            if not _chain_wants(con, kind, job, chosen):
+                continue
+            params = {"after_scan": True, "chain": True, "full_chain": full}
+            if chosen is not None:
+                params["parts"] = chosen
             with tx(con):
                 if not con.execute("SELECT 1 FROM jobs WHERE status IN ('queued','running','paused') LIMIT 1").fetchone():
                     now = time.time()
-                    con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES('classify', 'queued', ?, ?, ?)",
-                                (json.dumps({"after_scan": True}), now, now))
+                    con.execute("INSERT INTO jobs(kind, status, params, created_at, updated_at) VALUES(?, 'queued', ?, ?, ?)",
+                                (kind, json.dumps(params), now, now))
+            return
     except Exception:
-        log.exception("queueing the embeddings failed")
+        log.exception("queueing the follow-up analysis failed")
 
 
 def run_learn(job: Job) -> None:
@@ -1016,11 +1109,50 @@ def _maybe_queue_tags(con) -> None:
 
 def run_videoframes(job: Job) -> None:
     """Video search: CLIP vectors of single frames (videoframes.py), low priority, pausable."""
-    from . import videoframes
-    videoframes.run(job.con, job)
+    from . import analysis, videoframes
+    on = analysis.filter_for("video", job)
+    if not on.any:
+        raise RuntimeError(analysis.refuse_text("video"))
+    videoframes.run(job.con, job, on)
+    analysis.mark_run(job.con, ["video"])
 
 
-RUNNERS = {"learn": run_learn, "tags": run_tags, "videoframes": run_videoframes, "geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
+def run_analysis(job: Job) -> None:
+    """Catch up one analysis after it was switched on: only its own step, only for the pictures
+    it is missing (params {"part": id})."""
+    from . import analysis
+    con = job.con
+    row = con.execute("SELECT params FROM jobs WHERE id=?", (job.id,)).fetchone()
+    pid = (json.loads(row["params"] or "{}") if row else {}).get("part")
+    if pid not in analysis.CATCHUP:
+        raise RuntimeError(M("analysis.unknown"))
+    if not analysis.filter_for(pid, job).any:
+        raise RuntimeError(analysis.refuse_text(pid))
+    job.update(force=True, phase=M("analysis.phase", name=analysis.name_of(pid)))
+    if pid == "similar":
+        compute_similar(con, job, analysis.filter_for("similar", job), analysis.filter_for("video", job))
+    elif pid == "broken":
+        from .broken import run_visual_search
+        run_visual_search(job)
+    elif pid == "failed":
+        backfill_quality(con, job)
+    elif pid in ("clip", "junk", "ocr", "sensitive"):
+        run_classify(job)             # only what is missing: vectors, then the text check, then tags
+    elif pid == "faces":
+        run_faces(job)
+    elif pid == "video":
+        compute_similar(con, job, analysis.filter_for("similar", job), analysis.filter_for("video", job))
+        run_videoframes(job)
+    elif pid == "places":
+        from . import events, geo
+        if not geo.present():
+            geo.download(job)
+        events.build(con, job)
+    analysis.mark_run(con, [pid])
+    job.update(force=True, phase=M("worker.phase_done"), message=M("analysis.caught_up", name=analysis.name_of(pid)))
+
+
+RUNNERS = {"analysis": run_analysis, "learn": run_learn, "tags": run_tags, "videoframes": run_videoframes, "geonames": run_geonames, "events": run_events, "thumbs": run_thumbs, "list": run_list, "scan": run_scan, "faces": run_faces, "models": run_models,
            "clipmodels": run_clipmodels, "classify": run_classify}
 
 
@@ -1029,6 +1161,11 @@ def main() -> None:
     os.umask(0)
     init_db()
     con = get_con()
+    try:
+        from . import analysis
+        analysis.migrate(con)
+    except Exception:
+        log.exception("analysis switches: migration failed")
     with tx(con):
         con.execute("UPDATE jobs SET status='interrupted', control=NULL, updated_at=? "
                     "WHERE status IN ('running','paused')", (time.time(),))
@@ -1091,6 +1228,8 @@ def main() -> None:
             job.update(force=True, status="done", finished_at=time.time())
             if job.kind == "scan":
                 _after_scan(job)
+            elif job.kind in CHAIN and _chained(job):
+                _queue_next(job, job.kind)
         except Cancelled:
             job.update(force=True, status="cancelled", finished_at=time.time(),
                        message=M("worker.cancelled"))

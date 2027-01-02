@@ -23,7 +23,25 @@
 
   let occ = $state(null)
   let dirs = $state([])
-  let kept = $state([])     // archive sources: originals kept in the data folder after a replace
+  let keptGroups = $state([])  // replaced originals per source (.koalasift/replaced on the source)
+  let keptTotal = $state(0)
+  let keptCount = $state(0)
+  let keptLegacy = $state(0)   // files still in data/replaced (moved as soon as their drive is back)
+  let keepDays = $state(0)     // retention: 0 = keep forever
+  async function deleteOriginal(k) {
+    if (!(await confirmDialog(t('cleanup.archive_delete'), t('cleanup.archive_delete_confirm', { path: srcLabel(k.path) }),
+      { okLabel: t('cleanup.archive_delete'), danger: true }))) return
+    let r
+    try { r = await api.post('/api/cleanup/replaced/delete', { action_ids: [k.action_id], confirm: true }) }
+    catch (e) { toast(e.message, { kind: 'error' }); return }
+    if (r.dry_run) { await showDryRun({ plan: r.plan }); return }
+    toast(t('cleanup.archive_deleted', { size: bytes(r.bytes) }), { kind: 'success' })
+    bump()
+  }
+  async function setKeep(days) {
+    try { await api.put('/api/prefs', { replaced_keep_days: days }); keepDays = days; toast(t('settings.saved'), { kind: 'success' }) }
+    catch (e) { toast(e.message, { kind: 'error' }) }
+  }
   let data = $state(null)
   let folders = $state([])
   let folder = $state('')
@@ -51,7 +69,10 @@
     app.dataVersion
     api.get('/api/occ').then((r) => (occ = r))
     api.get('/api/cleanup').then((r) => (dirs = r.items))
-    api.get('/api/cleanup/replaced').then((r) => (kept = r.items)).catch(() => {})
+    api.get('/api/cleanup/replaced').then((r) => {
+      keptGroups = r.groups || []; keptTotal = r.total_bytes || 0; keptCount = r.count || 0
+      keepDays = r.keep_days || 0; keptLegacy = r.legacy_left || 0
+    }).catch(() => {})
     const q = qs
     api.get('/api/cleanup/items?' + q).then((r) => {
       if (q !== qs) return
@@ -111,6 +132,17 @@
     const paths = []
     for (const i of list) { paths.push(i.path); if (i.companion) paths.push(i.companion) }
     purgeTargets = { paths, files: paths.length, bytes: list.reduce((s, i) => s + i.size, 0), label }
+    checked = false
+    typed = ''
+  }
+  // total per source (central cleanup folders included) with "Endgültig löschen" for all of it
+  const perSource = $derived(Object.values(dirs.reduce((acc, d) => {
+    const g = (acc[d.library] ||= { name: d.library, files: 0, bytes: 0, paths: [] })
+    g.files += d.files; g.bytes += d.bytes; g.paths.push(d.path)
+    return acc
+  }, {})))
+  function askPurgeSource(g) {
+    purgeTargets = { paths: g.paths, files: g.files, bytes: g.bytes, label: g.name }
     checked = false
     typed = ''
   }
@@ -212,26 +244,46 @@
     </div>
   {/if}
 
-  {#if kept.length}
   <section class="card block" data-testid="archive-backups">
-    <h2>{t('cleanup.archive_title', { n: num(kept.length) })}</h2>
+    <h2>{t('cleanup.archive_title', { n: num(keptCount) })}</h2>
     <p class="muted small">{t('cleanup.archive_hint')}</p>
-    <table class="table">
-      <thead><tr><th>{t('cleanup.archive_file')}</th><th>{t('cleanup.archive_copy')}</th><th>{t('common.size')}</th><th></th></tr></thead>
-      <tbody>
-        {#each kept as k}
-          <tr data-testid="archive-backup">
-            <td><div class="path">{srcLabel(k.path)}</div><div class="small muted">{tsToDateTime(k.ts)} · {k.reason}</div></td>
-            <td><div class="path small">{srcLabel(k.copy_from || '')}</div></td>
-            <td>{bytes(k.bytes)}</td>
-            <td><button class="btn small" disabled={!k.present} title={!k.present ? t('cleanup.archive_missing') : ''}
-              onclick={() => restoreOriginal(k)} data-testid="archive-restore"><Icon name="undo" size={16} />{t('cleanup.archive_restore')}</button></td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="row wrap small">
+      <span data-testid="archive-total">{t('cleanup.archive_total', { size: bytes(keptTotal) })}</span>
+      <span class="spacer"></span>
+      <label class="row">{t('cleanup.archive_keep')}
+        <select value={String(keepDays)} onchange={(e) => setKeep(Number(e.currentTarget.value))} data-testid="archive-keep">
+          {#each [0, 30, 90, 365] as d}<option value={String(d)}>{d ? t('cleanup.archive_keep_days', { n: d }) : t('cleanup.archive_keep_forever')}</option>{/each}
+          {#if ![0, 30, 90, 365].includes(keepDays)}<option value={String(keepDays)}>{t('cleanup.archive_keep_days', { n: keepDays })}</option>{/if}
+        </select></label>
+    </div>
+    {#if keptLegacy}<p class="small warn" data-testid="archive-legacy">{t('cleanup.archive_legacy', { n: num(keptLegacy) })}</p>{/if}
+    {#each keptGroups as g (g.source_id)}
+      <div class="kgroup" data-testid="archive-group">
+        <h3 class="row wrap">{g.name}
+          {#if !g.online}<span class="tag off" data-testid="archive-offline">{t('cleanup.archive_offline')}</span>{/if}
+          <span class="small muted">{t('cleanup.archive_group', { n: num(g.items.length), size: bytes(g.bytes) })}</span></h3>
+        <div class="tablewrap"><table class="table">
+          <thead><tr><th>{t('cleanup.archive_file')}</th><th>{t('cleanup.archive_copy')}</th><th>{t('common.size')}</th><th></th></tr></thead>
+          <tbody>
+            {#each g.items as k (k.action_id)}
+              <tr data-testid="archive-backup">
+                <td data-label={t('cleanup.archive_file')}><div class="path">{srcLabel(k.path)}</div>
+                  <div class="small muted">{tsToDateTime(k.ts)} · {k.reason}</div>
+                  {#if k.where}<div class="small muted path" title={t('cleanup.archive_where')}>{k.where}</div>{/if}</td>
+                <td data-label={t('cleanup.archive_copy')}><div class="path small">{srcLabel(k.copy_from || '')}</div></td>
+                <td data-label={t('common.size')}>{bytes(k.bytes)}</td>
+                <td><button class="btn small" disabled={!k.online || !k.present}
+                  title={!k.online ? t('cleanup.archive_offline_hint') : !k.present ? t('cleanup.archive_missing') : ''}
+                  onclick={() => restoreOriginal(k)} data-testid="archive-restore"><Icon name="undo" size={16} />{t('cleanup.archive_restore')}</button>
+                  <button class="btn small danger" disabled={!k.online} title={!k.online ? t('cleanup.archive_offline_hint') : ''}
+                    onclick={() => deleteOriginal(k)} data-testid="archive-delete"><Icon name="cleanup" size={16} />{t('cleanup.archive_delete')}</button></td>
+              </tr>
+            {/each}
+          </tbody>
+        </table></div>
+      </div>
+    {:else}<p class="small muted" data-testid="archive-empty">{t('cleanup.archive_empty')}</p>{/each}
   </section>
-  {/if}
 
   {#if app.me?.nextcloud}
   <section class="card block" data-testid="occ-section">
@@ -259,6 +311,15 @@
     {#if !dirs.length}
       <p class="muted">{t('cleanup.empty', { c })}</p>
     {:else}
+      <div class="persrc" data-testid="cleanup-per-source">
+        {#each perSource as g (g.name)}
+          <div class="row wrap" data-testid="cleanup-source-total"><b>{g.name}</b>
+            <span class="small muted">{t('cleanup.source_total', { n: num(g.files), size: bytes(g.bytes) })}</span>
+            <span class="spacer"></span>
+            <button class="btn danger small" onclick={() => askPurgeSource(g)} data-testid="cleanup-source-purge"><Icon name="cleanup" size={16} />{t('cleanup.archive_delete')}</button>
+          </div>
+        {/each}
+      </div>
       <table class="table">
         <thead><tr><th></th><th>{t('common.folder')}</th><th>{t('cleanup.files')}</th><th>{t('common.size')}</th></tr></thead>
         <tbody>
@@ -372,4 +433,10 @@
   .sides img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
   .sides :global(.nodisp) { display: grid; place-items: center; color: #aaa; }
   .sides figcaption { font-size: .8rem; color: #aaa; padding: 6px 10px; word-break: break-all; }
+  .kgroup { margin-top: 12px; }
+  .kgroup h3 { font-size: 1rem; margin: 0 0 6px; gap: 8px; align-items: center; }
+  .tag.off { background: var(--warn-bg, #fdecc8); color: var(--warn-fg, #7a4b00); border-radius: 6px; padding: 1px 6px; font-size: .8rem; }
+  .tablewrap { overflow-x: auto; }
+  .persrc { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+  .persrc .row { gap: 8px; align-items: center; }
 </style>

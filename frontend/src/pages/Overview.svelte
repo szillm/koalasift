@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import AnalysisStatus from '../components/AnalysisStatus.svelte'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, cleanupDir } from '../lib/state.svelte.js'
@@ -113,6 +114,7 @@
       <a class="kpi" href="#/log"><div class="label">{t('dash.removed')}</div><div class="value green">{b(s?.removed_bytes)}</div>
         {#if s}<div class="hint">{t('dash.removed_sub', { n: num(s.removed), r: num(s.replaced) })}</div>{/if}</a>
     </div>
+    {#if s?.images > 0}<div class="astat"><AnalysisStatus compact testid="dash-analysis" /></div>{/if}
     {#if s?.images === 0}
       <div class="card start">
         <h2>{t('dash.start_title')}</h2>
@@ -127,6 +129,7 @@
 </div>
 
 <style>
+  .astat { margin-top: 14px; }
   .ask { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; }
   .ask > div { flex: 1; min-width: 220px; }
   .card.inbox { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 12px; color: var(--text); }
