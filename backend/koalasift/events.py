@@ -252,6 +252,8 @@ def build(con, job=None) -> dict:
     gap_h = float(prefs.get("events_gap_hours", 4))
     km = float(prefs.get("events_gps_km", 50))
     min_n = max(2, int(prefs.get("events_min_items", 3)))
+    from . import analysis
+    places_on = analysis.switches(prefs=prefs).get("places", True)   # place names only when switched on
     gps_read = backfill_gps(con, job)
     if job:
         job.update(force=True, phase=M("events.phase_build"), total=0, done=0)
@@ -284,7 +286,7 @@ def build(con, job=None) -> dict:
         if pos:
             lat = float(np.mean([p[0] for p in pos]))
             lon = float(np.mean([p[1] for p in pos]))
-            hit = geo.nearest(lat, lon)
+            hit = geo.nearest(lat, lon) if places_on else None
             if hit:
                 place, country = hit
         cnt = Counter(p for s in shas for p in persons_of.get(s, ()))

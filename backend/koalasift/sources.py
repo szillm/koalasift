@@ -36,6 +36,7 @@ from .i18n import tr
 from .paths import cleanup_name, cleanup_names
 
 ID_FILE = ".koalasift-id"
+ID_FILE_NEW = ".koalasift/id"   # also read (the folder that holds the replaced originals); written: ID_FILE
 # never a source, never an allowed area (or a parent of one of them)
 SYSTEM = ("/", "/app", "/bin", "/boot", "/data", "/dev", "/etc", "/home", "/lib", "/lib64", "/opt", "/proc",
           "/root", "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var")
@@ -254,11 +255,17 @@ def _fsid(p: str) -> str:
 
 
 def _read_id(root: str) -> str:
-    try:
-        with open(os.path.join(root, ID_FILE), encoding="utf-8") as f:
-            return json.load(f).get("id", "")
-    except (OSError, ValueError):
-        return ""
+    """Id of the drive: .koalasift-id at the root, else .koalasift/id (both are recognised; new
+    sources still get .koalasift-id so older versions find them too)."""
+    for name in (ID_FILE, ID_FILE_NEW):
+        try:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                uid = json.load(f).get("id", "")
+            if uid:
+                return uid
+        except (OSError, ValueError, AttributeError):
+            continue
+    return ""
 
 
 def check(lib: Library) -> tuple[bool, str]:
@@ -340,7 +347,7 @@ def _walk(root: str, depth: int, skip: set[str] = frozenset()):
         except OSError:
             continue
         dn = [e.name for e in entries if not e.name.startswith((".", "appdata_")) and _isdir(e)]
-        fn = [e.name for e in entries if e.name == ID_FILE]
+        fn = [ID_FILE] if any(e.name == ID_FILE for e in entries) or os.path.isfile(os.path.join(p, ID_FILE_NEW)) else []
         yield p, dn, fn
         if d < depth:
             stack.extend((os.path.join(p, n), d + 1) for n in dn if n not in cleanup_names())
@@ -374,7 +381,19 @@ def public(lib: Library) -> dict:
             "root": lib.root, "nc_user": lib.nc_user, "role": lib.role, "writable": lib.writable, "mode": lib.mode,
             "online": ok, "offline_reason": why, "files": n, "id_file": bool(lib.uid),
             "cleanup_dirname": cleanup_name(lib), "differs": lib.mode != work_mode(con),
+            **_replaced_public(lib, con),
             **(_webdav_public(con, lib) if lib.kind == "webdav" else {})}
+
+
+def _replaced_public(lib: Library, con) -> dict:
+    from . import cleanup_loc, replaced
+    out = {}
+    for mod in (replaced, cleanup_loc):
+        try:
+            out.update(mod.public(lib, con))
+        except Exception:
+            pass
+    return out
 
 
 def _webdav_public(con, lib: Library) -> dict:
@@ -566,6 +585,10 @@ def update(sid: int, data: dict) -> dict:
         if any(o.sid != sid and o.name.lower() == name.strip().lower() for o in libraries()):
             raise SourceError(tr("sources.name_taken", name=name))
         rp = lib.base
+    rdir = None
+    if "replaced_dir" in data and lib.kind != "webdav":   # own folder for replaced originals ('' = on the source)
+        from . import replaced
+        rdir = replaced.validate_dir(data.get("replaced_dir") or "", sid)
     con = get_con()
     with tx(con):
         own = con.execute("SELECT mode_own FROM st.sources WHERE id=?", (sid,)).fetchone()[0]
@@ -573,6 +596,8 @@ def update(sid: int, data: dict) -> dict:
             own = int(mode != work_mode(con))
         con.execute("UPDATE st.sources SET name=?, role=?, writable=?, path=?, mode=?, mode_own=? WHERE id=?",
                     (name.strip(), role, int(writable), rp, mode, own, sid))
+        if rdir is not None:
+            con.execute("UPDATE st.sources SET replaced_dir=? WHERE id=?", (rdir or None, sid))
     invalidate()
     if role != lib.role:
         _apply_role(lib.prefix, role)

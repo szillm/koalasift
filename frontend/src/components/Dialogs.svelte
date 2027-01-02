@@ -64,10 +64,11 @@
     <div class="row"><span class="spacer"></span><button class="btn primary" onclick={() => d.resolve(true)}>{t('common.close')}</button></div>
   </Modal>
 {:else if d?.kind === 'confirm'}
-  <Modal title={d.title} onclose={() => d.resolve(false)}>
+  <Modal title={d.title} onclose={() => d.resolve(d.cancelLabel ? null : false)}>
     <p style="white-space: pre-line">{d.text}</p>
     <div class="row"><span class="spacer"></span>
-      <button class="btn" onclick={() => d.resolve(false)}>{t('common.cancel')}</button>
+      {#if d.cancelLabel}<button class="btn" onclick={() => d.resolve(null)}>{t('common.cancel')}</button>{/if}
+      <button class="btn" onclick={() => d.resolve(false)} data-testid="confirm-second">{d.cancelLabel || t('common.cancel')}</button>
       <button class="btn {d.danger ? 'danger' : 'primary'}" onclick={() => d.resolve(true)}>{d.okLabel || t('common.confirm')}</button>
     </div>
   </Modal>

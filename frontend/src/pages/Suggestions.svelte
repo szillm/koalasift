@@ -22,6 +22,8 @@
   import Lightbox from '../components/Lightbox.svelte'
   import SensitivePanel from '../components/SensitivePanel.svelte'
   import UncertainPanel from '../components/UncertainPanel.svelte'
+  import AnalysisOff from '../components/AnalysisOff.svelte'
+  import { SUGG, partOn } from '../lib/analysis.js'
 
   const CATS = ['meme', 'screenshot', 'greeting', 'document', 'poor', 'failed', 'whatsapp']
   const ALLCATS = [...CATS, 'sensitive', 'unsure']  // sensitive pictures, uncertain cases: own panels
@@ -31,7 +33,12 @@
     'fail_bright_certain', 'fail_bright_suspect', 'fail_flat', 'fail_edge']
   const SUBS = ['meme', 'screenshot', 'photo_nofaces', 'photo_people']
   const stored = localStorage.getItem('ks-sugg-cat')
-  let cat = $state(ALLCATS.includes(route.params.cat) ? route.params.cat : ALLCATS.includes(stored) ? stored : 'meme')
+  // tabs whose analysis is switched off are greyed out (a hint shows the way to the settings)
+  const catOff = (c) => !partOn(SUGG[c])
+  const firstOn = () => ALLCATS.find((c) => !catOff(c)) || 'meme'
+  let cat = $state(ALLCATS.includes(route.params.cat) && !catOff(route.params.cat) ? route.params.cat
+    : ALLCATS.includes(stored) && !catOff(stored) ? stored : firstOn())
+  let offPop = $state(null)
   let sub = $state(SUBS.includes(route.params.sub) ? route.params.sub : '')
   let level = $state(LEVELS.includes(route.params.level) ? route.params.level : '')   // failed shots: certain | suspect
   let failTh = $state(null)
@@ -167,12 +174,27 @@
     <div class="leftcol">
       <div class="tabs cats" data-testid="sugg-tabs">
         {#each CATS as c}
+          {#if catOff(c)}
+            <button class="off" aria-disabled="true" title={t('analysis.off', { name: t('analysis.name.' + SUGG[c]) })}
+              onclick={() => (offPop = offPop === c ? null : c)} data-testid={`sugg-tab-${c}`} data-off="1">{t('sugg.cat.' + c)}</button>
+          {:else}
           <button class:active={cat === c} onclick={() => setCat(c)} data-testid={`sugg-tab-${c}`}>
             {t('sugg.cat.' + c)}{#if data?.counts} · {num(data.counts[c])}{/if}</button>
+          {/if}
         {/each}
-        <button class:active={cat === 'sensitive'} onclick={() => setCat('sensitive')} data-testid="sugg-tab-sensitive">{t('sugg.cat.sensitive')}</button>
-        <button class:active={cat === 'unsure'} onclick={() => setCat('unsure')} data-testid="sugg-tab-unsure">{t('learn.tab')}</button>
+        {#each [['sensitive', 'sugg.cat.sensitive'], ['unsure', 'learn.tab']] as [c, label]}
+          {#if catOff(c)}
+            <button class="off" aria-disabled="true" title={t('analysis.off', { name: t('analysis.name.' + SUGG[c]) })}
+              onclick={() => (offPop = offPop === c ? null : c)} data-testid={`sugg-tab-${c}`} data-off="1">{t(label)}</button>
+          {:else}
+            <button class:active={cat === c} onclick={() => setCat(c)} data-testid={`sugg-tab-${c}`}>{t(label)}</button>
+          {/if}
+        {/each}
       </div>
+      {#if offPop}<div class="offanchor"><AnalysisOff id={SUGG[offPop]} inline onclose={() => (offPop = null)} /></div>{/if}
+      {#if catOff(cat)}
+        <AnalysisOff id={SUGG[cat]} />
+      {:else}
       {#if cat === 'sensitive'}
         <SensitivePanel />
       {:else if cat === 'unsure'}
@@ -229,6 +251,7 @@
             {#snippet badge(it)}{#if it.level}<span class="score lvl" class:certain={it.level === 'certain'} data-testid="fail-badge">{t('sugg.fail.' + it.level)}</span>{:else if cat !== 'whatsapp'}<span class="score">{Math.round(it.score * 100)}</span>{:else if it.likely}<span class="score" title={t('sugg.wa.likely')}>?</span>{/if}{/snippet}
           </JustifiedGrid>
         {/if}
+      {/if}
       {/if}
       {/if}
     </div>
@@ -291,6 +314,8 @@
 <style>
   .layout { display: grid; grid-template-columns: 1fr 320px; gap: 18px; align-items: start; }
   .leftcol { min-width: 0; }
+  .cats button.off { opacity: .5; cursor: not-allowed; }
+  .offanchor { position: relative; }
   .cats { flex-wrap: wrap; border-radius: 18px; width: fit-content; max-width: 100%; }
   .hint { margin: 10px 0 12px; }
   .subs { gap: 6px; margin-bottom: 12px; align-items: center; }

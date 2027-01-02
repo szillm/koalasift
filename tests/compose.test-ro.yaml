@@ -13,10 +13,15 @@ x-ro-disk: &ro_disk
   read_only: true
   bind: { create_host_path: false }
 
+# A tmpfs below /media (app only) gives tests/e2e_storage.py a second file system for the
+# central cleanup folder (copy + checksum instead of rename).
 services:
   app:
     volumes:
       - *ro_disk
+      - type: tmpfs
+        target: /media/ks-tmpfs
+        tmpfs: { size: 67108864 }
   worker:
     volumes:
       - *ro_disk

@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- Copyright (c) 2026 szillm -->
 <script>
+  import ScanDialog from '../components/ScanDialog.svelte'
   import { storeSet } from '../lib/storage.js'
   import Term from '../components/Term.svelte'
   import { intlLocale, t } from '../lib/i18n.js'
@@ -51,15 +52,17 @@
     await api.post('/api/folders/select_all', { all })
     changed()
   }
+  // scan dialog: which analyses run this time, duration, memory, how far each one is
+  let scanAsk = $state(null)
   async function startScan() {
     const e = await api.get('/api/scan/estimate')
     est = e
     if (!e.folders) { toast(t('scan.nothing'), { kind: 'warn' }); return }
-    const ok = await confirmDialog(t('scan.start'), t('scan.confirm', { n: num(e.to_scan), f: num(e.folders), t: duration(e.seconds) }) +
-      (e.to_recheck ? `\n+ ${num(e.to_recheck)} ${t('scan.recheck')}` : '') +
-      (e.rate_assumed ? `\n(${t('scan.assumed')})` : ''), { okLabel: t('scan.start') })
-    if (!ok) return
-    try { await api.post('/api/scan/start') } catch (err) { toast(err.message, { kind: 'error' }) }
+    scanAsk = e
+  }
+  async function runScan(choice) {
+    scanAsk = null
+    try { await api.post('/api/scan/start', choice) } catch (err) { toast(err.message, { kind: 'error' }) }
   }
   async function control(action) {
     try { await api.post('/api/jobs/control', { action }) } catch (e) { toast(e.message, { kind: 'error' }) }
@@ -152,7 +155,7 @@
           {/if}
           <button class="btn ghost" onclick={() => control('cancel')}><Icon name="stop" size={18} />{t('scan.cancel')}</button>
         {:else}
-          <button class="btn primary big" onclick={startScan} disabled={active || !est?.folders}>
+          <button class="btn primary big" onclick={startScan} disabled={active || !est?.folders} data-testid="scan-start">
             <Icon name="play" size={18} />{job?.status === 'interrupted' || job?.status === 'cancelled' ? t('scan.restart') : t('scan.start')}
           </button>
           {#if active}<Why text={jobBusyReason(t)} testid="scan-why" />
@@ -162,6 +165,8 @@
     </aside>
   </div>
 </div>
+
+{#if scanAsk}<ScanDialog est={scanAsk} onclose={() => (scanAsk = null)} onstart={runScan} />{/if}
 
 <style>
   .layout { display: grid; grid-template-columns: 1fr 330px; gap: 18px; align-items: start; }

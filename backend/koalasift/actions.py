@@ -50,15 +50,6 @@ def _err(f: dict, e: Exception) -> dict:
     return d
 
 
-# backups of broken originals replaced in archive (preserve) sources: nothing may be created in
-# such a source, so the replaced bytes are kept in the data folder (journal + undo)
-BACKUP_DIR = "replaced"
-
-
-def _backup_abs(rel: str):
-    return settings.data_dir / BACKUP_DIR / rel
-
-
 # ---------------------------------------------------------------- journal
 def _journal(entry: dict) -> None:
     settings.journal_dir.mkdir(parents=True, exist_ok=True)
@@ -101,7 +92,9 @@ def _finish(con, aid: int, status: str, error: str | None = None, extra: dict | 
 
 def _occ_add(con, *rels: str) -> None:
     """Remember folders for 'occ files:scan' - only those of Nextcloud sources."""
-    rels = tuple(r for r in rels if r and (library_of(r) is not None and library_of(r).kind == "nextcloud"))
+    from .paths import _central
+    rels = tuple(r for r in rels if r and (library_of(r) is not None and library_of(r).kind == "nextcloud")
+                 and not (is_in_cleanup(r) and _central(library_of(r)) is not None))   # outside Nextcloud
     if not rels:
         return
     with tx(con):
@@ -195,7 +188,8 @@ def _move(src_rel: str, dst_rel: str, allowed: set[str]) -> None:
         except webdav.DavError as e:
             raise ActionError(raw_message(e)) from None
     _mkdirs(posixpath.dirname(dst_rel))
-    os.rename(src, dst)  # same file system: atomic, keeps owner, mode, mtime
+    from .cleanup_loc import move_file        # same drive: rename (atomic); another drive (central
+    move_file(src, dst)                       # cleanup folder): copy, verify, then remove the original
     _fsync_dir(dst.parent)
     _fsync_dir(src.parent)
 
@@ -351,8 +345,9 @@ def _restore_analysis(con, file_id: int, values: dict, path) -> None:
             (*[values.get(k) for k in _ANALYSIS_COLS], st.st_size, st.st_mtime, file_id))
         con.execute("DELETE FROM sim_pairs WHERE a=? OR b=?", (file_id, file_id))
     try:  # refresh similarity pairs for this file right away
+        from . import analysis
         from .worker import compute_similar
-        compute_similar(con)
+        compute_similar(con, None, analysis.Filter("similar", con), analysis.Filter("video", con))
     except Exception:
         pass
 def _refresh_caches(con, file_id: int, *old_shas: str | None) -> None:
@@ -485,66 +480,7 @@ def replace_file(broken_id: int, cand_id: int, reason: str, dry_run: bool, confi
     if _family(b) != _family(c, "!"):
         raise ActionError(M("actions.format_mismatch", a=b['format'] or M("actions.unreadable"), b=c['format']))
     allowed = included_folders(con)
-    if archive:
-        return _replace_preserved(con, b, c, reason, dry_run, allowed)
-    dst_broken = _free_target(cleanup_target(b["path"]))
-    plan = {"broken": b["path"], "broken_to": dst_broken, "copy_from": c["path"],
-            "copy_to": b["path"], "size_broken": b["size"], "size_copy": c["size"]}
-    if dry_run:
-        _record_dry(con, [{"src": b["path"], "dst": dst_broken, "kind": "replace", "source": "broken",
-                           "reason": reason, "file_id": b["id"], "copy_from": c["path"], "size": b["size"]}])
-        return {"dry_run": True, "plan": plan}
-
-    with _lock:
-        batch = _new_batch(con, M("actions.batch_replace", name=posixpath.basename(b['path'])), "replace")
-        extra = {"file_id": b["id"], "cand_id": c["id"], "broken_to": dst_broken,
-                 "copy_from": c["path"], "sha_copy": c["sha256"], "sha_broken": b["sha256"],
-                 "orig": {k: b[k] for k in _ANALYSIS_COLS}}
-        aid = _plan(con, batch, "replace", b["path"], dst_broken, reason, extra)
-        src_abs = guard_write(b["path"], allowed)
-        tmp_rel = posixpath.join(posixpath.dirname(b["path"]),
-                                 f".koalasift-tmp-{os.getpid()}-{int(time.time() * 1000)}")
-        tmp_abs = guard_write(tmp_rel, allowed | {posixpath.dirname(tmp_rel)})
-        try:
-            mode = src_abs.stat().st_mode & 0o777
-            cand_abs = abs_path(c["path"])
-            shutil.copyfile(cand_abs, tmp_abs)
-            try:
-                shutil.copystat(cand_abs, tmp_abs)  # keeps mtime of the healthy copy
-            except OSError:
-                st = os.stat(cand_abs)
-                os.utime(tmp_abs, ns=(st.st_atime_ns, st.st_mtime_ns))
-            _chmod(tmp_abs, mode)
-            try:                                  # the copy belongs to whom the replaced file belonged
-                st_b = src_abs.stat()
-                os.chown(tmp_abs, st_b.st_uid, st_b.st_gid)
-            except OSError:
-                pass                              # NTFS / exFAT: no owners
-            with open(tmp_abs, "rb") as fh:
-                os.fsync(fh.fileno())
-            if _sha256(tmp_abs) != c["sha256"]:
-                raise ActionError(M("actions.copy_mismatch"))
-            _move(b["path"], dst_broken, allowed)
-            try:
-                if os.path.lexists(src_abs):
-                    raise ActionError(M("actions.orig_occupied"))
-                os.rename(tmp_abs, src_abs)
-                _fsync_dir(src_abs.parent)
-            except Exception:
-                _move(dst_broken, b["path"], allowed | {posixpath.dirname(b["path"])})
-                raise
-            _restore_analysis(con, b["id"], {k: c[k] for k in _ANALYSIS_COLS}, src_abs)
-            _refresh_caches(con, b["id"], b["sha256"])
-            with tx(con):
-                con.execute("DELETE FROM st.dry_plans WHERE src=?", (b["path"],))
-            _finish(con, aid, "done")
-            _occ_add(con, b["path"], dst_broken)
-        except Exception as e:
-            if os.path.lexists(tmp_abs):
-                os.unlink(tmp_abs)  # our own temporary copy
-            _finish(con, aid, "failed", raw_message(e))
-            raise ActionError(raw_message(e))
-    return {"dry_run": False, "batch_id": batch, "plan": plan}
+    return _replace_kept(con, b, c, reason, dry_run, allowed, archive)
 
 
 def _copy_verified(src, dst, sha: str | None = None) -> str:
@@ -565,23 +501,29 @@ def _copy_verified(src, dst, sha: str | None = None) -> str:
     return got
 
 
-def _replace_preserved(con, b: dict, c: dict, reason: str, dry_run: bool, allowed: set[str]) -> dict:
-    """Replace in an archive (preserve) source: the broken original is not moved anywhere in the
-    source. Its bytes go to a backup in the data folder (verified), then the intact copy takes
-    its place in one atomic rename. Undo writes the backup back."""
-    day = f"{dt.date.today():%Y-%m-%d}"
+def _replace_kept(con, b: dict, c: dict, reason: str, dry_run: bool, allowed: set[str], archive: bool) -> dict:
+    """Replace (both modes): the broken original is kept on its source in .koalasift/replaced
+    (or the source's own folder for replaced originals, see replaced.py), then the verified
+    intact copy takes its place in one atomic rename. Order: checksum of the broken file ->
+    hardlink (or copy + verify) into the store -> temporary copy of the intact file next to the
+    target, fsync, verify -> os.replace -> checksum after. Nothing goes into the data folder."""
+    from . import replaced
     lib = library_of(b["path"])
-    backup_rel = posixpath.join(day, f"{int(time.time() * 1000)}-{b['id']}",
-                                (lib.prefix.lstrip(":") or "source"), rel_in_library(b["path"], lib))
-    plan = {"broken": b["path"], "broken_to": None, "backup": True, "copy_from": c["path"],
-            "copy_to": b["path"], "size_broken": b["size"], "size_copy": c["size"]}
+    why = replaced.block_reason(lib, con)
+    if why:
+        raise ActionError(why)
+    root = replaced.store_root(lib, con)
+    plan = {"broken": b["path"], "broken_to": None, "kept_in": str(root) if replaced.custom_dir(lib.sid, con)
+            else posixpath.join(replaced.STORE, replaced.SUB), "copy_from": c["path"],
+            "copy_to": b["path"], "size_broken": b["size"], "size_copy": c["size"],
+            "same_drive": replaced.same_drive(lib, con)}
     if dry_run:
         _record_dry(con, [{"src": b["path"], "dst": "", "kind": "replace", "source": "broken",
                            "reason": reason, "file_id": b["id"], "copy_from": c["path"], "size": b["size"]}])
         return {"dry_run": True, "plan": plan}
     with _lock, allow_preserved():
         batch = _new_batch(con, M("actions.batch_replace", name=posixpath.basename(b['path'])), "replace")
-        extra = {"file_id": b["id"], "cand_id": c["id"], "backup": backup_rel, "archive": True,
+        extra = {"file_id": b["id"], "cand_id": c["id"], "archive": archive or None,
                  "copy_from": c["path"], "sha_copy": c["sha256"], "sha_broken": b["sha256"],
                  "orig": {k: b[k] for k in _ANALYSIS_COLS}}
         aid = _plan(con, batch, "replace", b["path"], None, reason, extra)
@@ -589,45 +531,56 @@ def _replace_preserved(con, b: dict, c: dict, reason: str, dry_run: bool, allowe
         tmp_rel = posixpath.join(posixpath.dirname(b["path"]),
                                  f".koalasift-tmp-{os.getpid()}-{int(time.time() * 1000)}")
         tmp_abs = guard_write(tmp_rel, allowed | {posixpath.dirname(tmp_rel)})
-        bak = _backup_abs(backup_rel)
+        kept_abs = None
+        swapped = False
         try:
             st_b = src_abs.stat()
-            extra["sha_broken_file"] = _copy_verified(src_abs, bak)   # exact bytes of the original
+            sha_b = _sha256(src_abs)                  # exact bytes of the broken original
+            if b["sha256"] and sha_b != b["sha256"]:
+                raise ActionError(M("replaced.changed"))
+            kept = replaced.keep_original(lib, src_abs, rel_in_library(b["path"], lib), b["id"], sha_b, con)
+            kept_abs, _ = replaced.kept_path(kept, con)
+            extra.update(kept=kept, sha_broken_file=sha_b)
             _copy_verified(abs_path(c["path"]), tmp_abs, c["sha256"])
             _chmod(tmp_abs, st_b.st_mode & 0o777)
-            try:
+            try:                                  # the copy belongs to whom the replaced file belonged
                 os.chown(tmp_abs, st_b.st_uid, st_b.st_gid)
             except OSError:
-                pass
+                pass                              # NTFS / exFAT: no owners
             os.replace(tmp_abs, src_abs)          # atomic: the path is never empty
+            swapped = True
             _fsync_dir(src_abs.parent)
+            if _sha256(src_abs) != c["sha256"]:
+                raise ActionError(M("actions.copy_mismatch"))
             _restore_analysis(con, b["id"], {k: c[k] for k in _ANALYSIS_COLS}, src_abs)
             _refresh_caches(con, b["id"], b["sha256"])
+            kept_rel = replaced.store_rel(lib, kept["key"], con)
             with tx(con):
                 con.execute("DELETE FROM st.dry_plans WHERE src=?", (b["path"],))
+                con.execute("UPDATE st.actions SET dst=? WHERE id=?", (kept_rel, aid))
             _finish(con, aid, "done", extra=extra)
-            _occ_add(con, b["path"])
+            _occ_add(con, b["path"], *( [kept_rel] if kept_rel else []))
         except Exception as e:
             if os.path.lexists(tmp_abs):
-                os.unlink(tmp_abs)
+                os.unlink(tmp_abs)            # our own temporary copy
+            if swapped and kept_abs is not None and kept_abs.is_file():
+                try:                          # the check after the swap failed: the original goes back
+                    os.replace(kept_abs, src_abs) if os.stat(kept_abs).st_dev == os.stat(src_abs).st_dev \
+                        else _copy_verified(kept_abs, src_abs, extra.get("sha_broken_file"))
+                    kept_abs = None
+                except OSError:
+                    pass
+            elif kept_abs is not None and kept_abs.is_file():
+                kept_abs.unlink()             # the original never left its place: drop our link / copy
+                replaced.prune_empty(kept_abs.parent, lib, replaced.custom_dir(lib.sid, con) or None)
             _finish(con, aid, "failed", raw_message(e))
             raise ActionError(raw_message(e))
     return {"dry_run": False, "batch_id": batch, "plan": plan}
 
 
-def list_archive_backups() -> list[dict]:
-    """Originals kept in the data folder after a replace in an archive source (still undoable)."""
-    con = get_con()
-    out = []
-    for r in con.execute("SELECT * FROM st.actions WHERE kind='replace' AND status='done' ORDER BY id DESC"):
-        extra = json.loads(r["extra"] or "{}")
-        if not extra.get("archive") or not extra.get("backup"):
-            continue
-        bak = _backup_abs(extra["backup"])
-        out.append({"action_id": r["id"], "path": r["src"], "ts": r["ts"], "reason": r["reason"],
-                    "copy_from": extra.get("copy_from"), "backup": f"{BACKUP_DIR}/{extra['backup']}",
-                    "bytes": bak.stat().st_size if bak.is_file() else 0, "present": bak.is_file()})
-    return out
+def _backup_abs(rel: str):
+    """Originals kept in data/replaced by 0.17 previews (moved into the sources by replaced.migrate)."""
+    return settings.data_dir / "replaced" / rel
 
 
 # ---------------------------------------------------------------- organize (folder structure)
@@ -747,7 +700,23 @@ def undo_action(action_id: int) -> dict:
                 with tx(con):
                     con.execute("UPDATE files SET status='present' WHERE id=?",
                                 (extra.get("file_id"),))
-            elif extra.get("backup"):  # replace in an archive: write the backed-up original back
+            elif extra.get("kept"):    # replace (0.17): the original comes back from the store of its source
+                from . import replaced
+                cur = guard_write(a["src"], allowed)
+                if not cur.exists():
+                    raise ActionError(M("actions.replaced_missing"))
+                if _sha256(cur) != extra.get("sha_copy"):
+                    raise ActionError(M("actions.orig_changed"))
+                if extra.get("kept_deleted"):
+                    raise ActionError(M("actions.backup_missing"))
+                try:
+                    replaced.restore_original(extra["kept"], cur, extra.get("sha_broken_file"), con)
+                except replaced.ReplacedError as e:
+                    raise ActionError(str(e)) from None
+                if extra.get("orig"):
+                    _restore_analysis(con, extra["file_id"], extra["orig"], cur)
+                _refresh_caches(con, extra["file_id"], extra.get("sha_copy"), extra.get("sha_broken"))
+            elif extra.get("backup"):  # replace in an archive (0.17 preview): write the backed-up original back
                 cur = guard_write(a["src"], allowed)
                 if not cur.exists():
                     raise ActionError(M("actions.replaced_missing"))
@@ -858,7 +827,7 @@ def list_cleanup() -> list[dict]:
     return out
 
 
-def purge(paths: list[str], confirm: str, dry_run: bool) -> dict:
+def purge(paths: list[str], confirm: str, dry_run: bool, reason: str | None = None) -> dict:
     if confirm not in ("DELETE", "LÖSCHEN"):         # the word the UI asks for (EN / DE)
         raise ActionError(M("actions.confirm_missing"))
     con = get_con()
@@ -889,7 +858,7 @@ def purge(paths: list[str], confirm: str, dry_run: bool) -> dict:
         batch = _new_batch(con, M("actions.batch_purge"), "purge")
         for t in targets:
             guard_write(t["path"], None)
-            aid = _plan(con, batch, "purge", t["path"], None, M("actions.reason_purged"),
+            aid = _plan(con, batch, "purge", t["path"], None, reason or M("actions.reason_purged"),
                         {"files": t["files"], "bytes": t["bytes"]})
             try:
                 if t.get("file"):

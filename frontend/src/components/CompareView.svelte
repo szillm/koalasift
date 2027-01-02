@@ -17,7 +17,7 @@
 
   let {
     detail, position, total, chosen = $bindable(null), minSimilarity = 0.9,
-    onclose, onprev, onnext, onreplace, onaccept, onremove, accepted = false,
+    onclose, onprev, onnext, onreplace, onaccept, onremove, accepted = false, block = '',
   } = $props()
   const cand = $derived(detail.candidates.find((c) => c.id === chosen) || null)
   let scale = $state(1), tx = $state(0), ty = $state(0)
@@ -52,10 +52,11 @@
     <button class="icon-btn" onclick={onnext} aria-label={t('common.next')}><Icon name="right" /></button>
     <button class="btn small" onclick={onaccept}>{accepted ? t('broken.unaccept') : t('broken.accept')}</button>
     <button class="btn danger small" onclick={onremove}><Icon name="cleanup" size={16} />{t('common.remove')}</button>
-    <button class="btn small" class:success={cand && !cand.rejected} disabled={!cand} onclick={onreplace} data-testid="replace-btn"
-      title={!cand ? t('why.no_candidate') : cand.rejected ? t('broken.unsure_btn_hint') : ''}>
+    <button class="btn small" class:success={cand && !cand.rejected} disabled={!cand || !!block} onclick={onreplace} data-testid="replace-btn"
+      title={block ? block : !cand ? t('why.no_candidate') : cand.rejected ? t('broken.unsure_btn_hint') : ''}>
       <Icon name="swap" size={16} />{cand?.rejected ? t('broken.replace_unsure') : t('broken.replace')}</button>
-    {#if !cand}<span class="small why-r" data-testid="replace-why">{t('why.no_candidate')}</span>
+    {#if block}<span class="small why-r" data-testid="replace-why">{block}</span>
+    {:else if !cand}<span class="small why-r" data-testid="replace-why">{t('why.no_candidate')}</span>
     {:else if cand.rejected}<span class="small why-r" data-testid="replace-why">{t('broken.unsure_btn_hint')}</span>{/if}
     <button class="icon-btn" class:on={info} onclick={() => (info = !info)} title={t('lightbox.info') + ' (I)'}><Icon name="info" /></button>
   </header>

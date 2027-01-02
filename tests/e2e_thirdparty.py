@@ -208,20 +208,24 @@ def main():
     cand = trunc["best"]
     b_sha, c_sha = sha(rel(trunc["path"])), sha(rel(cand["path"]))
     r = req("POST", "/api/actions/replace", {"broken_id": trunc["id"], "candidate_id": cand["id"]})
-    moved = r["plan"]["broken_to"]
+    kept = next((i for g in req("GET", "/api/cleanup/replaced")["groups"] for i in g["items"]
+                 if i["path"] == trunc["path"]), None)
+    moved = kept["where"] if kept else ""
     check("replace: healthy content at the original path", sha(rel(trunc["path"])) == c_sha)
     check("replace: file belongs to PUID:PGID", owner(rel(trunc["path"])) == (PUID, PGID), str(owner(rel(trunc["path"]))))
-    check("replace: broken file kept in the cleanup folder", rel(moved).startswith(clean + "/") and sha(rel(moved)) == b_sha, moved)
+    check("replace: broken file kept on the source in .koalasift/replaced", moved.startswith(".koalasift/replaced/")
+          and sha(moved) == b_sha and owner(moved) == (PUID, PGID), moved)
     acts = req("GET", "/api/actions?limit=5")["items"]
     rep = next(a for a in acts if a["kind"] == "replace")
     req("POST", f"/api/actions/{rep['id']}/undo")
-    check("undo replace restores the broken original", sha(rel(trunc["path"])) == b_sha and not os.path.exists(host(rel(moved))))
+    check("undo replace restores the broken original", sha(rel(trunc["path"])) == b_sha and not os.path.exists(host(moved))
+          and not [f for _, _, fs in os.walk(host(".koalasift")) for f in fs])
     no_nextcloud("/api/actions", req("GET", "/api/actions?limit=50"))
 
     # ---- nothing outside the picture folder and the data folder was touched
     stray = [p for p in os.listdir(LIB) if p not in ("Fotos", "Sicherung", "Bilder", "Regression", "Unsicher Test",
                                                     "WhatsApp Test", "Reisen", "Travels", "Personenvideos", "People videos",
-                                                    "Videodubletten", "Video duplicates", CDIR, ".koalasift-id")]
+                                                    "Videodubletten", "Video duplicates", CDIR, ".koalasift-id", ".koalasift")]
     ids = subprocess.run(["stat", "-c", "%u:%g", os.path.join(os.path.dirname(LIB), "koalasift-data")],
                          capture_output=True, text=True).stdout.strip()
     check("data folder created by Docker belongs to PUID:PGID", ids == f"{PUID}:{PGID}", ids)

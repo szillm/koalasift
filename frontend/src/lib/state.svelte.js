@@ -111,7 +111,7 @@ function openDialog(d) {
 export const askAck = () => openDialog({ kind: 'ack' })
 export const showDryRun = (result) => openDialog({ kind: 'dry', result })
 export const confirmDialog = (title, text, opts = {}) =>
-  openDialog({ kind: 'confirm', title, text, danger: !!opts.danger, okLabel: opts.okLabel })
+  openDialog({ kind: 'confirm', title, text, danger: !!opts.danger, okLabel: opts.okLabel, cancelLabel: opts.cancelLabel })
 
 // Name of the cleanup folder on disk (from the server; the fallback is only used before /api/me is loaded).
 export const cleanupDir = () => app.me?.cleanup_dirname || '_KoalaSift-Cleanup'

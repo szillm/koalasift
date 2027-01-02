@@ -203,16 +203,19 @@ def category_probs(img_embs: np.ndarray, cats: list[str], txt: np.ndarray) -> di
 
 
 TODO_SQL = """
-SELECT f.thumb, f.sha256 FROM files f JOIN scope s ON s.folder=f.folder AND s.included=1
+SELECT f.thumb, f.sha256, f.path FROM files f JOIN scope s ON s.folder=f.folder AND s.included=1
 WHERE f.status='present' AND f.scanned_at IS NOT NULL AND f.sha256 IS NOT NULL AND f.thumb IS NOT NULL
   AND f.sha256 NOT IN (SELECT sha FROM ai_scan WHERE ver=?)
 ORDER BY f.path
 """
 
 
-def todo(con) -> list[tuple[str, str]]:
+def todo(con, flt=None) -> list[tuple[str, str]]:
+    """(thumb, sha) without a current vector; flt(path): only sources with the analysis on."""
     seen, out = set(), []
     for r in con.execute(TODO_SQL, (AI_VER,)):
+        if flt is not None and not flt(r["path"]):
+            continue
         if r["sha256"] not in seen:
             seen.add(r["sha256"])
             out.append((r["thumb"], r["sha256"]))

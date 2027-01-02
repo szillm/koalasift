@@ -249,6 +249,13 @@ DEFAULT_PREFS: dict = {
     "selfbackup_last_error": "",
     "tour_done": False,         # first-start tour seen or skipped
     "preselect_imported": 0.0,  # time the optional preselect.json was imported (at most once, scope.py)
+    "replaced_keep_days": 0,    # replaced originals (.koalasift/replaced on the source): keep forever (0) or N days
+    "cleanup_dir": "",          # cleanup folder: "" = on each source, else a central folder (cleanup_loc.py; set via /api/cleanup/location)
+    "cleanup_keep_days": 0,     # empty the cleanup folders automatically after N days (0 = off)
+    "analysis_on": {},          # switches per analysis (analysis.py), set once by analysis.migrate
+    "analysis_by_source": {},   # per source: values that differ from the global switches
+    "analysis_migrated": False,
+    "analysis_last": {},        # last run per analysis (worker)
     "tag_terms_extra": [],      # own terms for the automatic tags (tags.py), "Deutsch = english"
     "tags_sig": "",             # ... word list the stored tags were computed with
     "video_frame_step": 3.0,    # ... seconds between two frames (2-5)

@@ -5,6 +5,8 @@
   // pictures (German words are translated on the server). Sorted by similarity, with the usual
   // filters; tiles can be dragged into albums. File names: link to the file name search.
   import { SvelteSet } from 'svelte/reactivity'
+  import AnalysisOff from '../components/AnalysisOff.svelte'
+  import { partOn } from '../lib/analysis.js'
   import { t, getLocale } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, toast } from '../lib/state.svelte.js'
@@ -71,6 +73,7 @@
       </div></div>
     {#if data?.q}<MediaFilter counts={data.media_counts} keys={false} />{/if}
   </div>
+  {#if !partOn('clip')}<AnalysisOff id="clip" />{/if}
   <form class="card sform" onsubmit={submit}>
     <Icon name="search" size={20} />
     <input type="search" bind:value={q} placeholder={t('search.placeholder')} data-testid="search-input" />

@@ -428,6 +428,8 @@ MIGRATIONS = [
     ("st", "persons", "main", "INTEGER NOT NULL DEFAULT 0"),   # main person: folder for pictures with several persons
     ("st", "album_items", "pos", "REAL"),     # manual order in the album (NULL = by time added)
     ("st", "sources", "mode_own", "INTEGER"),
+    ("st", "sources", "replaced_dir", "TEXT"),          # own folder for replaced originals (replaced.py)
+    ("st", "sources", "cleanup_dir", "TEXT"),           # cleanup folder: NULL = default, '' = on the source, path (cleanup_loc.py)
     ("st", "albums", "naming", "TEXT"),          # file names of the album export (naming.py, JSON)
     ("st", "albums", "naming_used", "TEXT"),     # naming of the copies written last (a change is shown)
     ("st", "albums", "export_opts", "TEXT"),     # export options (exportopts.py, JSON)

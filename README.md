@@ -29,6 +29,7 @@ KoalaSift works with **any picture folder**: on a Linux server, a NAS (Synology,
 - [Swipe view on the phone](#swipe-view-on-the-phone)
 - [WebDAV sources and export](#webdav-sources-and-export)
 - [Content search](#content-search)
+- [What is analysed](#what-is-analysed)
 - [Learning detection, tags and similar pictures](#learning-detection-tags-and-similar-pictures)
 - [Phone and tablet](#phone-and-tablet)
 - [Sensitive pictures](#sensitive-pictures)
@@ -179,10 +180,12 @@ All variables, including rarely needed ones: [docs/install.md#all-settings](docs
 - **NAS:** Synology `/volume1/photo`, Unraid `/mnt/user/Photos` – see [docs/install.md](docs/install.md#nas-systems).
 - **Read-only:** mount with `:ro` and switch off write permission for the source. KoalaSift then only analyses it.
 - **Offline:** if a drive is unplugged, its source is shown as **Offline**. Index and decisions are kept, actions are locked, scans skip it. When it comes back – even under another mount path – KoalaSift recognises it by a small `.koalasift-id` file (writable folder sources) or by the file system id.
-- **Mode "Preserve archive":** per source you choose **Clean up** (removed pictures move into the cleanup folder) or **Preserve archive**. In an archive nothing is ever moved, removed or deleted – suitable for a raw archive or an external drive. Duplicates, broken and weak pictures are only marked as **Skip**; the only change allowed is replacing a broken picture with a verified intact copy (the original bytes are kept in the data folder, undoable). No cleanup folder and no `.koalasift-id` file is created there. New installations preselect this mode in the setup assistant; existing sources stay on **Clean up**. It is the basis of the *curated library*.
+- **Mode "Preserve archive":** per source you choose **Clean up** (removed pictures move into the cleanup folder) or **Preserve archive**. In an archive nothing is ever moved, removed or deleted – suitable for a raw archive or an external drive. Duplicates, broken and weak pictures are only marked as **Skip**; the only change allowed is replacing a broken picture with a verified intact copy (the original goes into the hidden folder `.koalasift/replaced` of the same source, undoable). No cleanup folder and no `.koalasift-id` file is created there; `.koalasift/` only when you replace. New installations preselect this mode in the setup assistant; existing sources stay on **Clean up**. It is the basis of the *curated library*.
 - **Curated library:** a folder of its own (also on another drive) that gets **real, verified copies** of the pictures worth keeping from the archive sources, in a new folder structure (e.g. `{year}/{date} {event}`, `{person}/…`; names safe for NTFS/exFAT and TVs, ` - ` instead of ` · `). Duplicates, broken pictures, pictures marked *Skip* and sure suggestions (memes, screenshots) are left out; unsure suggestions are listed to confirm. A **preview** shows number, size, free space and the structure before anything is written. Syncing again only adds what is new (by checksum, also from further sources), never overwrites copies changed in the library and does not bring back copies deleted there (**Restore missing** with a list first). If an original is replaced later, the unchanged copy is updated and the old one moves into the library's cleanup folder. Videos, Live Photo videos and `.xmp`/`.aae` files are copied along; sources are never written.
 - **Video duplicates:** besides identical files (same checksum) KoalaSift finds *same content* videos – re-encoded, scaled, rotated or letterboxed copies with other dates and names (typical WhatsApp forwards) – by frame fingerprints at 10/30/50/70/90 % of the runtime. A side-by-side comparison shows folder, name, date, duration, resolution, codec and bitrate with playable previews; the suggestion keeps the highest resolution/bitrate, on a tie the oldest.
-- **Cleanup folder:** each source has its own `_KoalaSift-Cleanup` folder on the same drive, so removing is a fast rename. Replacing a broken image with a copy from another drive copies the file; the broken original goes into the cleanup folder of its own source.
+- **Cleanup folder:** by default each source has its own `_KoalaSift-Cleanup` folder on the same drive, so removing is a fast rename. Under *Settings → Storage* (and per source) a fixed folder inside `KS_ALLOWED_ROOTS` can be used instead, e.g. a central trash with a subfolder per source. On another drive files are copied, verified by checksum and only then removed. It must not lie inside a source, a library, an album export target or the data folder. When the location changes, existing contents can move along (preview first). Optionally KoalaSift empties the cleanup folders after N days (off by default; never in the dry run, only pictures it moved itself). Note for foreign drives: with a central folder, sorted-out pictures stay on the server.
+- **Replaced originals:** when a picture is replaced (both modes), the broken original goes to the hidden folder `.koalasift/replaced/<date>/<number>/<path>` at the root of the same source – by hardlink on the same drive, otherwise copy + checksum – and the checked intact copy takes its place in one step. An external drive takes its originals along when unplugged; no original ever lands in the data folder. Per source an own folder can be chosen. *Cleanup → Replaced originals* lists them per source (unplugged drives marked) with restore, delete for good and retention. `.koalasift/` is never scanned. Read-only sources cannot replace. In Nextcloud, `.koalasift` is visible when hidden files are shown.
+- **Remove source:** *Only hide* (marks and decisions stay stored) or *Delete all data of this source from KoalaSift*: index, thumbnails, faces and persons that occur only there, tags, decisions, action log and journal lines, album and library links (exported copies stay). A summary comes first; it works for unplugged drives; the files on the source are never touched. Older nightly backups and external server backups contain the data until they expire.
 
 ## Nextcloud
 
@@ -240,6 +243,28 @@ Use `https://` – with `http://` the login is sent unencrypted (only in your ow
 ## Content search
 
 The search field at the top searches the **content** of pictures and videos: *beach*, *dog in the snow*, *birthday cake*, also in German (*Strand*, *Hund im Schnee*, *Geburtstagskuchen* – a built-in word list translates for the model). Results are sorted by similarity and can be filtered (photos/videos, year, source, only taken over) and dragged into albums. It uses the optional CLIP model (see [Optional AI features](#optional-ai-features)); the picture values are computed by the worker after each scan, the search itself runs on your server. **File names** are searched from the same page with the link **Search by file name instead**.
+
+## What is analysed
+
+KoalaSift is made of single analyses; **Settings → Analysis** switches each one on or off – for all sources or, marked *differs*, for one source only:
+
+| Analysis | What it finds | Model | About per 1,000 pictures |
+|---|---|---|---|
+| Basics (always on) | file list, checksum, EXIF/date, thumbnails | – | 4 min |
+| Exact duplicates | bit-identical copies | – | within the first pass |
+| Similar pictures and series | resized/re-saved copies, series | – | seconds |
+| Broken pictures | truncated/damaged files, replacement search | – | seconds |
+| Failed shots | blurred, too dark, too bright | – | seconds |
+| Junk pictures | memes, screenshots, documents | needs content search | seconds |
+| Sensitive content | ID cards, statements … | needs OCR + content search | seconds |
+| Text recognition (OCR) | text in suspicious pictures only | – (Tesseract in the image) | 1 min |
+| Faces and persons | faces grouped into persons | OpenCV ~40 MB (InsightFace ~180 MB) | 6–7 min |
+| Content search and tags | search by words, find similar, tags, best picture | CLIP ~150 MB | 2–3 min |
+| Places | place names of events, offline | GeoNames ~3 MB | seconds |
+| Date check | missing or implausible dates | – | within the first pass |
+| Video analysis | duplicate videos, search in videos | needs content search | ~40 min per 1,000 videos |
+
+Times are reference values for a small home server without GPU; after a run KoalaSift shows the measured rate. Dependencies are handled automatically (switching *Sensitive content* on also switches on OCR and the content search; switching the content search off also switches off what needs it). A switched-off analysis runs neither in a scan nor at night, its areas are greyed out with a button **Switch on in the settings**. Switching off asks whether to **keep** the results (default, only hidden) or **delete** them (with a confirmation; persons, names, marks and albums always stay). Switching on offers to **catch up** for the pictures already in the index – only this analysis, only what is missing. Before every manual scan a dialog shows the analyses of this run with their progress, the estimated time and memory; the choice there applies to this scan (or is saved as the default), the nightly scan uses the settings. New installations start with the preset **Recommended** (everything except the video analysis); an update keeps every analysis that ran so far and computes nothing again. Overview and statistics show each analysis with on/off, progress and last run.
 
 ## Learning detection, tags and similar pictures
 

@@ -6,6 +6,78 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 [Semantic Versioning](https://semver.org/). While the version is below 1.0, details of the
 interface and the configuration may still change.
 
+## [0.17.0] – unreleased
+
+### Added
+- **Choose what is analysed:** 13 named analyses (basics – always on –, exact duplicates, similar
+  pictures and series, broken pictures, failed shots, junk, sensitive content, text recognition,
+  faces and persons, content search and tags, places, date check, video analysis), each with a
+  short explanation, the model it downloads and its size, reference time per 1,000 pictures and
+  memory. Dependencies are shown and switched along automatically (sensitive content needs text
+  recognition and the content search; junk and the video analysis need the content search).
+- Settings section **Analysis**: one switch per analysis, globally and optionally per source
+  (marked *differs*, kept when the global switch goes back and forth), progress (x of y) and
+  last run.
+- **Scan dialog** before every manual scan: the analyses of this run (switchable right there),
+  how far each one is, estimated time and memory; the choice applies to this scan or can be saved
+  as the default. A scan from the dialog and the nightly scan run the follow-up steps of the
+  switched-on analyses one after another (content search → faces → video frames), only for what is
+  missing.
+- Setup wizard: step **What should be analysed?** with the preset *Recommended* (everything except
+  the video analysis) and a privacy note at text recognition and sensitive content.
+- Areas of a switched-off analysis are greyed out (sidebar entries, tabs of suggestions and
+  duplicates, direct addresses) with the hint *Analysis "…" is switched off* and a button **Switch
+  on in the settings**. Switching on offers to **catch up** for the existing pictures (job
+  "analysis": only this analysis, only what is missing); switching off asks whether to keep the
+  results (default) or delete them (with a confirmation; persons, names and decisions stay).
+- Overview and statistics: one card per analysis with on/off, progress and last run.
+- Help page: section *What is analysed?*; README section of the same name.
+- **Replaced originals stay on their source:** when a broken picture is replaced (both modes), the
+  broken original goes to the hidden folder `.koalasift/replaced/<date>/<id>/<path>` at the root of
+  the same source – by hardlink on the same drive, otherwise copy + checksum – and the checked
+  intact copy takes its place in one atomic rename. An external drive takes its originals along
+  when unplugged; nothing of it stays on the server, nothing goes into the data folder. Per source
+  an own folder inside `KS_ALLOWED_ROOTS` can be chosen instead (hint when it is on another drive).
+  The action log stores source + relative path, so undo works after a remount under another path.
+- Cleanup: section **Replaced originals** grouped by source (unplugged drives marked *not
+  connected*), with **Restore**, **Delete for good** (confirmation, dry run applies, journaled),
+  total size and retention (forever by default, or 30/90/365 days). In the statistics.
+- **Remove source** now offers *Only hide* or **Delete all data of this source from KoalaSift**:
+  index, thumbnails and previews, faces and persons that occur only there, picture content values,
+  tags, video frames, decisions, action log and journal lines, album and library links (exported
+  copies stay and are counted), WebDAV mirror. Summary first, then confirmation; works for
+  unplugged drives; the files on the source are never touched. Optionally also the files
+  KoalaSift put on the server for the source (central cleanup folder, own replaced folder).
+  Hint that older nightly backups and external server backups keep the data until they expire.
+- **Cleanup folder location:** default on each source as before, or one central folder inside
+  `KS_ALLOWED_ROOTS` with a subfolder per source (settings *Storage*, per source marked
+  *differs*). Same drive: rename; another drive: copy, checksum, then remove. Stored paths stay the
+  same, so undo, restore and delete work for both. When the location changes, existing contents
+  move along or stay (preview first; the dry run applies). Optional automatic emptying after N days
+  (off by default, never in the dry run, only files KoalaSift moved there). Cleanup view: total per
+  source with **Delete for good**.
+- Replace dialog in "Preserve & sort" sources: note that replacing is rarely needed there (the
+  library takes over the intact copy) and creates an additional identical file in the archive.
+- Help page: section *What happens on replace?* per mode.
+
+### Changed
+- Job starts of a switched-off analysis (content search, faces, video frames, place names) are
+  refused with a clear message.
+- Updates from 0.16: every analysis that left results stays on, the cheap scan parts are on,
+  never-used model analyses stay off; nothing already computed is computed again.
+- Video duplicates belong to the video analysis: with it switched off, videos are not compared
+  (they are compared as soon as it is switched on).
+- `.koalasift/` is never scanned (and so never in duplicates, library or export). The drive id is
+  read from `.koalasift-id` or `.koalasift/id`; new sources still get `.koalasift-id`.
+- Replacing in a read-only source (or a read-only mount) is not offered: the button is greyed out
+  with the reason, because the original is stored on the source.
+- Originals kept in `data/replaced` by 0.17 previews are moved into their source (checksum, action
+  log and journal updated); `data/replaced` is emptied only when all of them arrived.
+
+### Fixed
+- Library selection and the naming preview no longer fail (HTTP 500) when photos and videos of the
+  same resolution are sorted together (`dupes.rank_key` tuples had different shapes).
+
 ## [0.16.0] – unreleased
 
 ### Added

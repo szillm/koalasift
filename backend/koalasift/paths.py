@@ -80,7 +80,23 @@ def abs_path(rel: str) -> Path:
     if lib is None:
         return settings.library_root / rel
     rest = rel_in_library(rel, lib)
+    if rest:
+        central = _central(lib)
+        if central is not None:               # cleanup folder in a central place (cleanup_loc.py)
+            name = cleanup_name(lib)
+            if rest == name:
+                return central
+            if rest.startswith(name + "/"):
+                return central / rest[len(name) + 1:]
     return Path(lib.root) / rest if rest else Path(lib.root)
+
+
+def _central(lib: Library):
+    try:
+        from . import cleanup_loc
+        return cleanup_loc.central_root(lib)
+    except Exception:
+        return None
 
 
 def library_of(rel: str) -> Library | None:
@@ -107,11 +123,13 @@ def _has_files(path: str) -> bool:
     return False
 
 
-def cleanup_name(lib: Library) -> str:
+def cleanup_name(lib: Library, on_source: bool = False) -> str:
     """Name of the cleanup folder of a source: KS_CLEANUP_DIRNAME if set, else _KoalaSift-Cleanup -
     unless the source still has a folder with an older name (_Aufräumen) and the new one holds no
     files: then the old one is used until it is renamed (see cleanup_migrate.py)."""
     if settings.cleanup_dirname_fixed:
+        return settings.cleanup_dirname
+    if not on_source and _central(lib) is not None:   # central folder: always the current name
         return settings.cleanup_dirname
     now = time.time()
     c = _cleanup_cache.get(lib.root)
@@ -155,7 +173,14 @@ def _has_symlink(rel: str) -> bool:
     if lib is None:
         return True
     cur = Path(lib.root)
-    for part in rel_in_library(rel, lib).split("/"):
+    rest = rel_in_library(rel, lib)
+    central = _central(lib) if is_in_cleanup(rel) else None
+    if central is not None:                   # walk the central folder instead
+        name = cleanup_name(lib)
+        cur, rest = central, rest[len(name) + 1:] if rest.startswith(name + "/") else ""
+        if cur.is_symlink():
+            return True
+    for part in rest.split("/"):
         if not part:
             continue
         cur = cur / part
@@ -198,7 +223,8 @@ def guard_write(rel: str, allowed_folders: set[str] | None = None) -> Path:
         if folder not in allowed_folders:
             raise PathError(M("paths.folder_not_selected", folder=folder))
     p = abs_path(rel)
-    real_root = os.path.realpath(lib.root)
+    central = _central(lib) if is_in_cleanup(rel) else None
+    real_root = os.path.realpath(central if central is not None else lib.root)
     real_parent = os.path.realpath(p.parent) if p.parent.exists() else None
     if real_parent and not (real_parent == real_root or real_parent.startswith(real_root + os.sep)):
         raise PathError(M("paths.escapes_root", path=rel))

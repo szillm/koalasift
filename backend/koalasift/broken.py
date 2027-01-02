@@ -412,6 +412,7 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
     kept = {p for p, _ in _flags("keep")}
     min_sim = float(get_prefs().get("replace_min_similarity", 0.9))
     items = []
+    blocks: dict = {}                 # source id -> why replacing is not possible there
     counts = {"with": 0, "unsure": 0, "without": 0, "suspect": 0, "accepted": 0}
     best_cache = cache_slot("broken_best")
     lang = current_lang()
@@ -440,6 +441,23 @@ def list_broken(kind: str = "all", folder: str | None = None) -> dict:
         counts[k] += 1
         if kind != "all" and kind != k:
             continue
-        items.append({**public(f), "best": best, "accepted": accepted, "kept": f["path"] in kept})
+        items.append({**public(f), "best": best, "accepted": accepted, "kept": f["path"] in kept,
+                      "replace_block": _replace_block(f["path"], blocks)})
     items.sort(key=lambda x: x["path"])
     return {"items": items, "counts": counts, "min_similarity": min_sim}
+
+
+def _replace_block(path: str, cache: dict) -> str:
+    """'' if a broken picture at path can be replaced, else why not (read-only source, store
+    folder missing ...); one check per source."""
+    from . import replaced
+    from .paths import library_of
+    lib = library_of(path)
+    if lib is None:
+        return ""
+    if lib.sid not in cache:
+        try:
+            cache[lib.sid] = replaced.block_reason(lib)
+        except Exception:
+            cache[lib.sid] = ""
+    return cache[lib.sid]

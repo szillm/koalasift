@@ -3,7 +3,7 @@
 <script>
   import { backupNote } from '../lib/backup.js'
   import { sessionSet } from '../lib/storage.js'
-  import { srcLabel } from '../lib/sources.svelte.js'
+  import { isPreserved, srcLabel } from '../lib/sources.svelte.js'
   import { SvelteSet } from 'svelte/reactivity'
   import { untrack } from 'svelte'
   import { t } from '../lib/i18n.js'
@@ -95,11 +95,16 @@
   async function replace() {
     const c = detail.candidates.find((x) => x.id === chosen)
     if (!c) return
+    const block = data.items[cur]?.replace_block
+    if (block) { toast(block, { kind: 'warn' }); return }
     let confirm = false
     if (c.rejected) {
       if (sessionStorage.getItem(NOASK) !== '1' && !(await askUnsure(detail.file, c))) return
       confirm = true
     }
+    // archive sources ("Bewahren & Sortieren"): replacing is rarely needed there
+    if (!c.rejected && isPreserved(detail.file.path)
+      && !(await confirmDialog(t('broken.replace'), t('broken.preserve_note'), { okLabel: t('broken.replace') }))) return
     const bnote = await backupNote()             // no recent backup: ask once more (never blocks)
     if (bnote && !(await confirmDialog(t('broken.replace'), t('backup.confirm_anyway') + bnote))) return
     await perform((api) => api.post('/api/actions/replace', { broken_id: detail.file.id, candidate_id: chosen, confirm_unsure: confirm }))
@@ -107,7 +112,8 @@
   async function replaceAll() {
     // with a media type chosen only pictures / videos of that type are replaced
     const n = media.value === 'all' ? data.counts.with : (await api.get(withMedia(withPerson('/api/broken?kind=with')))).items.length
-    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() }) + scopeNote() + (await backupNote()), { okLabel: t('broken.bulk') })
+    const ok = await confirmDialog(t('broken.bulk_title'), t('broken.bulk_confirm', { n: num(n), u: num(data.counts.unsure), dir: cleanupDir() })
+      + ((app.me?.libraries || []).some((l) => l.mode === 'preserve') ? '\n\n' + t('broken.preserve_note_bulk') : '') + scopeNote() + (await backupNote()), { okLabel: t('broken.bulk') })
     if (!ok) return
     let r
     try { r = await api.post(withMedia(withPerson('/api/actions/replace_bulk')), {}) } catch (e) { toast(e.message, { kind: 'error' }); return }
@@ -201,7 +207,7 @@
 </div>
 
 {#if detail && cur >= 0}
-  <CompareView {detail} position={cur + 1} total={data.items.length} bind:chosen
+  <CompareView {detail} block={data.items[cur]?.replace_block || ''} position={cur + 1} total={data.items.length} bind:chosen
     minSimilarity={detail.min_similarity} accepted={data.items[cur]?.accepted}
     onclose={closeDetail} onprev={() => step(-1)} onnext={() => step(1)} onreplace={replace}
     onaccept={() => accept([detail.file.id], !data.items[cur].accepted)} onremove={() => remove([detail.file.id])} />
@@ -221,7 +227,8 @@
     <p><span class="sim {simClass(unsure.cand.similarity, detail?.min_similarity ?? 0.9)}">{t(unsure.cand.method === 'bytes' ? 'broken.similarity_bytes' : 'broken.similarity', { p: pct(unsure.cand.similarity) })}</span>
       <span class="muted small">{t('broken.unsure_threshold', { p: Math.round((detail?.min_similarity ?? 0.9) * 100) })}</span></p>
     <p>{t('broken.unsure_warn')}</p>
-    <p class="small muted">{t('broken.replace_explain', { c: cleanupDir() })}</p>
+    {#if isPreserved(unsure.file.path)}<p class="small" data-testid="preserve-note">{t('broken.preserve_note')}</p>
+    {:else}<p class="small muted">{t('broken.replace_explain', { c: cleanupDir() })}</p>{/if}
     <label class="row small"><input type="checkbox" bind:checked={unsure.noask} data-testid="unsure-noask" />{t('broken.unsure_noask')}</label>
     <div class="row" style="justify-content:flex-end; gap:8px">
       <button class="btn" onclick={() => closeUnsure(false)} data-testid="unsure-cancel">{t('common.cancel')}</button>

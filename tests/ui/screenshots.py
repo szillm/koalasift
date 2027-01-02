@@ -79,6 +79,8 @@ def main():
         page.click('[data-testid="wizard-add-source"]')
         page.wait_for_selector('[data-testid="wizard-added"]')
         page.click('[data-testid="wizard-next"]')
+        page.wait_for_selector('[data-testid="wizard-analysis-video"]')
+        page.click('[data-testid="wizard-next"]')
         page.click('[data-testid="wizard-finish"]')
         page.wait_for_selector('[data-testid="nav"]')
         prefix = api(page, "GET", "/api/sources")["items"][0]["prefix"]

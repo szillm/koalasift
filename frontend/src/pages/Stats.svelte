@@ -2,6 +2,7 @@
 <!-- Copyright (c) 2026 szillm -->
 <script>
   // Statistics: library, progress (with history) and installation (sizes, container memory/CPU).
+  import AnalysisStatus from '../components/AnalysisStatus.svelte'
   import { t } from '../lib/i18n.js'
   import { api } from '../lib/api.js'
   import { app, confirmDialog, toast } from '../lib/state.svelte.js'
@@ -89,6 +90,7 @@
         </div>
       {/if}
     </section>
+    <AnalysisStatus testid="stats-analysis" />
     <section class="card block" data-testid="stats-upkeep">
       <h2>{t('stats.upkeep')}</h2>
       <div class="small muted">{t('stats.orph_hint')}</div>
@@ -118,6 +120,7 @@
           <tr><td>{t('stats.models')}</td><td>{bytes(s.install.models)}</td></tr>
           <tr><td>{t('stats.cache')}</td><td>{bytes(s.install.cache)}</td></tr>
           <tr><td>{t('stats.logs')}</td><td>{bytes(s.install.logs)}</td></tr>
+          {#if s.install.replaced != null}<tr><td><a href="#/cleanup">{t('stats.replaced')}</a></td><td data-testid="stats-replaced">{bytes(s.install.replaced)}</td></tr>{/if}
         </tbody>
       </table>
       {#each Object.entries(s.install.containers || {}) as [name, c]}

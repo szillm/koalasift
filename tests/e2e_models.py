@@ -53,7 +53,8 @@ def main():
         diff |= {line.split(" ", 1)[1] for line in subprocess.run(["docker", "diff", c], capture_output=True, text=True).stdout.splitlines()}
     check("containers: nothing written outside the bind mounts", diff <= ALLOWED_DIFF, str(sorted(diff - ALLOWED_DIFF)[:8]))
     vols = subprocess.run(["docker", "inspect", "-f", "{{range .Mounts}}{{.Type}} {{end}}", E.APP, WORKER], capture_output=True, text=True).stdout.split()
-    check("containers: only bind mounts, no (anonymous) volumes", vols and set(vols) == {"bind"}, str(vols))
+    # (the test instance adds a tmpfs as a second file system for tests/e2e_storage.py)
+    check("containers: only bind mounts, no (anonymous) volumes", vols and set(vols) <= {"bind", "tmpfs"} and "bind" in vols, str(vols))
 
     # delete and reload the CLIP model
     r = req("DELETE", "/api/models/clip")

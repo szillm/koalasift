@@ -156,7 +156,7 @@ def heartbeat(con, name: str) -> None:
 def installation(con=None, force: bool = False) -> dict:
     con = con or get_con()
     if force or _size_cache["val"] is None or time.time() - _size_cache["at"] > 600:
-        from . import models, webdav
+        from . import models, replaced, webdav
         idx = sum(_dir_size(settings.index_dir / n) for n in ("index.db", "index.db-wal", "index.db-shm"))
         st = sum(_dir_size(settings.state_dir / n) for n in ("state.db", "state.db-wal", "state.db-shm"))
         mods = [m for m in models.listing() if m["key"] != "cache"]
@@ -164,7 +164,7 @@ def installation(con=None, force: bool = False) -> dict:
             "index_db": idx, "state_db": st, "thumbs": _dir_size(settings.thumbs_dir),
             "previews": _dir_size(settings.previews_dir), "models": sum(m["bytes"] for m in mods),
             "cache": _dir_size(settings.data_dir / "cache") + _dir_size(webdav.cache_dir()),
-            "logs": _dir_size(settings.logs_dir)})
+            "logs": _dir_size(settings.logs_dir), "replaced": replaced.total_bytes()["bytes"]})
     out = dict(_size_cache["val"])
     containers = {}
     app_c = cgroup()

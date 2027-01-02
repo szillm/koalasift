@@ -15,6 +15,7 @@ Against the TEST instance only.
   --keep: leave both archives in place (for tests/ui/ui_preserve.py), --cleanup: only remove them.
 """
 import hashlib
+import json
 import os
 import shutil
 import sys
@@ -106,6 +107,9 @@ def ro_mount(before_r):
         code, _, body = E.raw_post("/api/actions/replace", {"broken_id": bad["id"], "candidate_id": healthy["id"],
                                                              "confirm_unsure": True}, use_jar=True)
         check("read-only mount: replace fails cleanly (file system read-only)", code == 400, f"{code} {str(body)[:200]}")
+        it = next((i for i in req("GET", "/api/broken?kind=all")["items"] if i["id"] == bad["id"]), {})
+        check("read-only mount: replace button greyed out with the reason", "schreibgeschützt" in (it.get("replace_block") or ""),
+              str(it.get("replace_block")))
     else:
         check("read-only mount: broken picture with intact copy found", False, str(fm)[:200])
     check("read-only mount: no temp file, no id file, same files and checksums", host_tree(RO_DISK) == before,
@@ -224,27 +228,49 @@ def run():
     healthy = next((c for c in cands if c["path"].startswith(E.U + "/")), None)
     check("archive: broken copy has an intact replacement", healthy is not None, str([c["path"] for c in cands])[:300])
     if healthy:
+        legacy0 = root("find /data/replaced -type f 2>/dev/null | sort")
         r = req("POST", "/api/actions/replace", {"broken_id": bad_a["id"], "candidate_id": healthy["id"], "confirm_unsure": True})
         now = tree_state(DIR_A)
         rel = f"Defekt/{b['name']}"
         check("replace in an archive: intact content at the original place", now.get(rel) == healthy["sha256"], str(r)[:200])
-        check("replace in an archive: no other file appeared or vanished", set(now) == set(before_a), str(set(now) ^ set(before_a)))
-        backup = root("find /data/replaced -type f | head -5")
-        check("replace in an archive: original bytes kept in the data folder", b["name"] in backup, backup)
+        kept_dir = os.path.join(MEDIA, DIR_A, ".koalasift", "replaced")
+        kept_files = [os.path.join(dp, f) for dp, _, fs in os.walk(kept_dir) for f in fs]
+        check("replace in an archive: original kept on the source in .koalasift/replaced",
+              len(kept_files) == 1 and kept_files[0].endswith("/Defekt/" + b["name"]), str(kept_files))
+        check("replace in an archive: only .koalasift/ is new, nothing else appeared or vanished",
+              {k for k in now if not k.startswith(".koalasift/")} == set(before_a), str(set(now) ^ set(before_a)))
+        check("replace in an archive: nothing new in the data folder", root("find /data/replaced -type f 2>/dev/null | sort") == legacy0)
         check("replace in an archive: no cleanup folder created", not any(n.startswith("_") for n in os.listdir(os.path.join(MEDIA, DIR_A))))
         acts = req("GET", "/api/actions?limit=20")
         rep = next((x for x in (acts.get("items") if isinstance(acts, dict) else acts) if x["kind"] == "replace"
                     and x["src"] == bad_a["path"] and x["status"] == "done"), None)
         check("replace in an archive: in the action log", rep is not None)
-        kept = req("GET", "/api/cleanup/replaced")["items"]
-        check("cleanup page: kept original listed with restore", any(k["path"] == bad_a["path"] and k["present"]
-              and k["action_id"] == (rep or {}).get("id") for k in kept), str(kept)[:300])
+        lst = req("GET", "/api/cleanup/replaced")
+        grp = next((g for g in lst["groups"] if g["name"] == ARCH), None)
+        check("cleanup page: kept original listed in the group of its source", grp and grp["online"] and any(
+              k["path"] == bad_a["path"] and k["present"] and k["action_id"] == (rep or {}).get("id") for k in grp["items"]), str(lst)[:300])
+        check("kept originals: total size and retention (default forever)", lst["total_bytes"] > 0 and lst["keep_days"] == 0, str(lst)[:200])
+        inst = req("GET", "/api/statistics?fresh=true")["install"]
+        check("statistics: replaced originals on the sources counted", inst.get("replaced", 0) >= lst["total_bytes"] > 0, str(inst.get("replaced")))
+        # .koalasift is never scanned: no index entry, no duplicate, nothing for library or export
+        req("POST", "/api/scan/start")
+        js = wait_kind("scan")
+        fa2 = req("GET", f"/api/files?folder={q(PA)}&recursive=true")["items"]
+        check("scan skips .koalasift: no index entry from there", js["status"] == "done" and len(fa2) == len(fa)
+              and not any("/.koalasift/" in f["path"] for f in fa2), str([f["path"] for f in fa2])[:300])
+        dd = req("GET", "/api/dupes?mode=exact&limit=1000")
+        check("duplicates: nothing from .koalasift", ".koalasift/" not in json.dumps(dd))
+        code, _, out = E.raw_post("/api/cleanup/replaced/delete", {"action_ids": [rep["id"]]}, use_jar=True)
+        check("delete for good: refused without confirmation", code == 400, f"{code} {out}")
+        d = req("POST", "/api/cleanup/replaced/delete", {"action_ids": [rep["id"]], "confirm": True, "dry_run": True})
+        check("delete for good: dry run only plans (.koalasift/replaced)", d["dry_run"] and ".koalasift/replaced/" in d["plan"][0]["path"]
+              and os.path.exists(kept_files[0]), str(d)[:200])
         u = req("POST", f"/api/batches/{r['batch_id']}/undo")
         time.sleep(1)
         check("undo: the original broken picture is back unchanged", tree_state(DIR_A).get(rel) == before_a[rel], str(u)[:200])
-        check("undo: backup removed after writing it back", b["name"] not in root("find /data/replaced -type f | head -5"))
+        check("undo: no file left in .koalasift", not [f for _, _, fs in os.walk(os.path.join(MEDIA, DIR_A, ".koalasift")) for f in fs])
         check("cleanup page: restored original no longer listed",
-              not any(k["path"] == bad_a["path"] for k in req("GET", "/api/cleanup/replaced")["items"]))
+              not any(k["path"] == bad_a["path"] for g in req("GET", "/api/cleanup/replaced")["groups"] for k in g["items"]))
 
     # ---- read-only archive: even replacing is refused
     cands = req("GET", f"/api/broken/{bad_r['id']}/candidates")["candidates"]
